@@ -5,3 +5,9 @@ dist
 
 # Nx Exchange spec and designs: internal, local only
 docs/exchange/
+
+# Monorepo build output
+.turbo/
+.next/
+next-env.d.ts
+*.tsbuildinfo

@@ -71,7 +71,7 @@ embedded Calendly modal, and inside the chat the calendar renders inline:
 Test the whole pipeline offline (mock Anthropic/Resend/Slack):
 
 ```
-npm run test:chat
+pnpm run test:chat
 ```
 
 ## Useful queries

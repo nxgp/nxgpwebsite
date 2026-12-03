@@ -11,14 +11,14 @@ The trade-off: **publishing needs a rebuild** (see "Going live" below).
 ## How it works
 
 ```
-scripts/fetch-contentful.mjs   → src/data/blog.generated.ts   (npm run build, first step)
+scripts/fetch-contentful.mjs   → src/data/blog.generated.ts   (pnpm run build, first step)
 src/routes.tsx                 → /blog + /blog/<slug> routes  (from that file)
 scripts/prerender.mjs          → static HTML + sitemap        (from the route table)
 ```
 
 `src/data/blog.generated.ts` is committed. Builds without Contentful
 credentials keep the committed copy instead of failing, so CI, forks and
-`npm run build` on a laptop all work.
+`pnpm run build` on a laptop all work.
 
 Content model (`pageBlogPost`): `title`, `slug`, `publishedDate`, `author`
 (→ `componentAuthor.name` + avatar), `featuredImage`, `shortDescription`,
@@ -38,8 +38,8 @@ resized and converted per breakpoint without any build-time image pipeline.
 | `CONTENTFUL_PREVIEW_TOKEN` | local only | Content Preview token: drafts |
 
 ```bash
-npm run blog:fetch      # published posts
-npm run blog:preview    # includes drafts, for checking a post before publishing
+pnpm run blog:fetch      # published posts
+pnpm run blog:preview    # includes drafts, for checking a post before publishing
 ```
 
 ## Going live
