@@ -1,0 +1,25 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "env": ["CONTENTFUL_*", "VITE_*", "HYDRATION_DEBUG", "NEXT_PUBLIC_*"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "nxgp-web#build": {
+      "dependsOn": ["^build", "typecheck"],
+      "env": ["CONTENTFUL_*", "VITE_*", "HYDRATION_DEBUG"],
+      "outputs": ["dist/**"],
+      "cache": false
+    },
+    "lint": {},
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
+    "test": {},
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

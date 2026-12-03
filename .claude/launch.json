@@ -3,9 +3,15 @@
   "configurations": [
     {
       "name": "nxgp-web",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "nxgp-web", "dev"],
       "port": 5173
+    },
+    {
+      "name": "exchange",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "exchange", "dev"],
+      "port": 3000
     }
   ]
 }
