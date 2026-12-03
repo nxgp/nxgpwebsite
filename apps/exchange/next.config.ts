@@ -4,6 +4,16 @@ import type { NextConfig } from 'next'
 // route and asset lives under /exchange.
 const nextConfig: NextConfig = {
   basePath: '/exchange',
+  async headers() {
+    return [
+      {
+        // Not launched: no Exchange response is indexable, including the 404
+        // served while the `exchange` flag is off.
+        source: '/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
+    ]
+  },
 }
 
 export default nextConfig
