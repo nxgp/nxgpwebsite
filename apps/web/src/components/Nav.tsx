@@ -2,8 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui/Button'
 import { LogoLockup } from './ui/Logo'
 import { nav } from '../data/content'
+import { EXCHANGE_ENABLED, exchangeLink } from '../lib/flags'
 import { scrollToId } from '../lib/scrollToId'
 import { cn } from '../lib/cn'
+
+// The Exchange tab exists only while the `exchange` flag is on; with it off
+// the prerendered markup has no trace of it.
+const links = EXCHANGE_ENABLED ? [...nav.links, exchangeLink] : nav.links
+const drawerLinks = EXCHANGE_ENABLED ? [...nav.drawer, exchangeLink] : nav.drawer
+// A seventh link doesn't fit at the 992px breakpoint at the usual padding, so
+// tighten it until there's room (flag on only; the flag-off look is unchanged).
+const linkPad = EXCHANGE_ENABLED ? 'px-2.5 min-[1100px]:px-4' : 'px-4'
+const navMark = (href?: string) => (href === exchangeLink.href ? 'exchange' : undefined)
 
 /**
  * Header, built to the Webflow build: transparent over the navy hero, then
@@ -116,12 +126,14 @@ export function Nav({ home = true }: { home?: boolean }) {
 
           <div className="ml-auto hidden items-center gap-8 min-[992px]:flex">
             <div className="flex items-center">
-              {nav.links.map((l) => (
+              {links.map((l) => (
                 <a
                   key={l.label}
+                  data-nav={navMark('href' in l ? l.href : undefined)}
                   {...linkProps(l)}
                   className={cn(
-                    'px-4 py-3 text-[14px] transition-colors duration-[320ms] ease-[ease]',
+                    linkPad,
+                    'py-3 text-[14px] transition-colors duration-[320ms] ease-[ease]',
                     light ? 'text-ink hover:text-accent' : 'text-bg/[0.82] hover:text-bg',
                   )}
                 >
@@ -177,9 +189,10 @@ export function Nav({ home = true }: { home?: boolean }) {
           open ? 'visible translate-x-0' : 'invisible translate-x-full',
         )}
       >
-        {nav.drawer.map((l) => (
+        {drawerLinks.map((l) => (
           <a
             key={l.label}
+            data-nav={navMark('href' in l ? l.href : undefined)}
             {...linkProps(l, () => {
               restore.current = false
               setOpen(false)

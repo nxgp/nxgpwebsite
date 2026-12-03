@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "typecheck": "tsc -b",
     "preview": "vite preview",
+    "check:exchange": "node scripts/check-exchange-links.mjs",
     "test:chat": "node scripts/test-chat-e2e.mjs",
     "eval": "node scripts/eval-assistant.mjs",
     "blog:fetch": "node scripts/fetch-contentful.mjs",

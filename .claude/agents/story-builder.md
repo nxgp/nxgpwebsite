@@ -8,7 +8,7 @@ isolation: worktree
 
 You build exactly one Nx Exchange story. Follow CLAUDE.md and EXCHANGE.md.
 - Only touch code for your assigned story
-- Gate all new work behind that story's feature flag (off in production)
+- All Exchange work sits behind the single `exchange` flag; don't create new flags
 - Meet every acceptance criterion you're given, then report which pass and which don't
 - Run typecheck and lint before finishing
 - Never push or merge; leave the branch for review

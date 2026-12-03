@@ -32,3 +32,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run lint typecheck test build
+      # The flag is off in CI, so the built marketing site must not link to /exchange.
+      - run: pnpm --filter nxgp-web run check:exchange -- --expect=off
