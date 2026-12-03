@@ -32,5 +32,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run lint typecheck test build
-      # The flag is off in CI, so the built marketing site must not link to /exchange.
+      # The `exchange` flag is unset in CI, so the built marketing site must not
+      # link to /exchange, and every Exchange path must 404 on a real server.
       - run: pnpm --filter nxgp-web run check:exchange -- --expect=off
+      - run: pnpm --filter exchange run check:flag
+      # Flag on: rebuild the marketing site and check the Exchange tab is there.
+      - run: pnpm --filter nxgp-web run build
+        env:
+          VITE_EXCHANGE_ENABLED: 'true'
+      - run: pnpm --filter nxgp-web run check:exchange -- --expect=on

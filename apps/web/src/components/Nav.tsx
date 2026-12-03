@@ -13,7 +13,8 @@ const drawerLinks = EXCHANGE_ENABLED ? [...nav.drawer, exchangeLink] : nav.drawe
 // A seventh link doesn't fit at the 992px breakpoint at the usual padding, so
 // tighten it until there's room (flag on only; the flag-off look is unchanged).
 const linkPad = EXCHANGE_ENABLED ? 'px-2.5 min-[1100px]:px-4' : 'px-4'
-const navMark = (href?: string) => (href === exchangeLink.href ? 'exchange' : undefined)
+const navMark = (href?: string) =>
+  EXCHANGE_ENABLED && href === exchangeLink.href ? 'exchange' : undefined
 
 /**
  * Header, built to the Webflow build: transparent over the navy hero, then
