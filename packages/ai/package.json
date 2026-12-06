@@ -1,0 +1,31 @@
+{
+  "name": "@nxgp/ai",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Nx Exchange AI service layer (NXGP-24 / 1.5). Server-only.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ai-sdk/otel": "1.0.191",
+    "@langfuse/otel": "6.2.0",
+    "@opentelemetry/api": "~1.9.0",
+    "@opentelemetry/sdk-trace-base": "^2.12.0",
+    "@opentelemetry/sdk-trace-node": "^2.12.0",
+    "ai": "7.1.1",
+    "server-only": "0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.2",
+    "oxlint": "^1.69.0",
+    "typescript": "~6.0.2",
+    "vitest": "5.1.1"
+  }
+}
