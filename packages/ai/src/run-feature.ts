@@ -1,6 +1,7 @@
 import 'server-only'
 import type { z } from 'zod'
 import type { Actor, AiCallRecord, AuditSink, CitedSource } from './audit'
+import type { BudgetGuard } from './budget'
 import { newId } from './ids'
 import type { ContentPart, ModelClient, ModelResult } from './model'
 
@@ -32,6 +33,8 @@ export interface AiRuntime {
   modelClient: ModelClient
   audit: AuditSink
   defaultModel: string
+  /** Per-feature budgets. When set, checked before every call. */
+  budget?: BudgetGuard
 }
 
 export interface FeatureRequest<O> {
@@ -59,6 +62,9 @@ const MAX_ERROR_LENGTH = 500
  * The one entry point for AI calls. Every call: runs against the validated
  * schema, is traced, and writes one log record (model, prompt version, inputs,
  * outputs, cited sources), whether it succeeds or fails.
+ *
+ * Before each call the feature's budget is checked (see budget.ts). A blocked
+ * call never reaches the model; it is logged as a failed call.
  *
  * If the log of a successful call cannot be written, the call fails: no output
  * leaves unlogged. If the log of a failed call cannot be written, the original
@@ -95,6 +101,8 @@ export async function runFeature<O>(
   let output: O
   let record: AiCallRecord
   try {
+    // Before anything is sent: a feature over its cap is blocked and the team alerted.
+    await runtime.budget?.check(feature.name)
     result = await runtime.modelClient.generate({
       model,
       system: feature.prompt.system,
@@ -112,6 +120,7 @@ export async function runFeature<O>(
         recordContent: feature.traceContent,
       },
     })
+    runtime.budget?.record(feature.name, result.usage ?? null)
     // Validate here too, so a different ModelClient cannot skip the schema.
     output = feature.schema.parse(result.output)
     record = finish({

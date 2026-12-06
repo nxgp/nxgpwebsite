@@ -37,6 +37,32 @@ migrations live here.
 Environment variables only; see `.env.example`. Without Langfuse keys, calls still
 run and are logged but nothing is traced.
 
+## Budgets and alerts
+
+Each feature has a daily token cap (UTC day), checked in `runFeature` before every
+call. Over the cap, calls are blocked with `BudgetExceededError` (and logged as failed
+calls), and an alert goes to the `AlertSink` once per feature per day, not once per
+blocked call. Caps come from env vars only (see `.env.example`):
+
+| Variable | Meaning |
+|---|---|
+| `AI_BUDGET_DEFAULT_TOKENS_PER_DAY` | Cap for every feature without its own. Unset: no cap |
+| `AI_BUDGET_<FEATURE>_TOKENS_PER_DAY` | Cap for one feature, e.g. `AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY` |
+| `AI_ALERT_EMAIL_RECIPIENTS` | Comma-separated emails for alerts |
+| `AI_ALERT_SLACK_WEBHOOK_URL` | Slack incoming webhook (secret) |
+
+The values in `.env.example` are placeholders. Only a console stub and an in-memory
+sink exist; real Slack and email senders are not built. Spend is counted in process
+memory, so a restart resets it and separate server instances do not share it.
+Checking happens before the call, so concurrent calls can overshoot a cap slightly.
+
+## Guardrails
+
+Nothing here records an adverse decision about a person, approves a profile, or sends
+anything to a client. `src/guardrails.test.ts` checks it: behaviour tests (a model that
+answers with a rejection or approval is refused; a hostile résumé changes nothing) plus
+static tripwires on exported names, audit actions and banned send libraries.
+
 ## Tests
 
 ```bash

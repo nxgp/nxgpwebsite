@@ -1,0 +1,208 @@
+import { describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { createConsoleAlertSink, createInMemoryAlertSink, loadAlertConfig } from './alerts'
+import { createInMemoryAuditSink } from './audit'
+import { BudgetExceededError, createBudgetGuard, loadBudgetConfig } from './budget'
+import { runFeature, type AiRuntime, type FeatureDefinition } from './run-feature'
+import { createAiRuntime } from './runtime'
+import { fakeModelClient } from './test/fakes'
+
+const feature: FeatureDefinition<{ answer: string }> = {
+  name: 'resume-parse',
+  prompt: { id: 'demo', version: 'v1', system: 'Answer.' },
+  schema: z.object({ answer: z.string() }).strict(),
+  traceContent: false,
+}
+const request = {
+  actor: { type: 'system', id: 'job:test' } as const,
+  content: [{ type: 'text' as const, text: 'hello' }],
+  input: {},
+  cite: () => [],
+}
+
+// The fake model reports 150 tokens per call.
+function setup(env: Record<string, string>, clock = () => new Date('2026-12-06T10:00:00Z')) {
+  const alerts = createInMemoryAlertSink()
+  const audit = createInMemoryAuditSink()
+  const modelClient = fakeModelClient({ answer: 'hi' })
+  const budget = createBudgetGuard({ config: loadBudgetConfig(env), alerts, now: clock })
+  const runtime: AiRuntime = { modelClient, audit, defaultModel: 'test/model', budget }
+  return { alerts, audit, modelClient, runtime }
+}
+
+describe('loadBudgetConfig', () => {
+  it('has no caps when nothing is set, and treats blanks as unset', () => {
+    expect(loadBudgetConfig({})).toEqual({ defaultCapTokens: undefined, featureCapTokens: {} })
+    expect(
+      loadBudgetConfig({ AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '', AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: ' ' }),
+    ).toEqual({ defaultCapTokens: undefined, featureCapTokens: {} })
+  })
+
+  it('reads a default and per-feature caps from the environment', () => {
+    expect(
+      loadBudgetConfig({
+        AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '1000',
+        AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '200',
+      }),
+    ).toEqual({ defaultCapTokens: 1000, featureCapTokens: { RESUME_PARSE: 200 } })
+  })
+
+  it.each(['abc', '0', '-5', '1.5'])('rejects the invalid cap "%s"', (value) => {
+    expect(() => loadBudgetConfig({ AI_BUDGET_DEFAULT_TOKENS_PER_DAY: value })).toThrow(
+      /AI_BUDGET_DEFAULT_TOKENS_PER_DAY/,
+    )
+  })
+})
+
+describe('budget enforcement in runFeature', () => {
+  it('lets calls through while under the cap', async () => {
+    const { alerts, runtime } = setup({ AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '1000' })
+    await runFeature(runtime, feature, request)
+    await runFeature(runtime, feature, request)
+    expect(alerts.alerts).toHaveLength(0)
+  })
+
+  it('blocks before the model is called once the cap is reached, and logs the block', async () => {
+    const { audit, modelClient, runtime } = setup({ AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '300' })
+    await runFeature(runtime, feature, request) // 150
+    await runFeature(runtime, feature, request) // 300: at the cap
+
+    await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+
+    expect(modelClient.requests).toHaveLength(2)
+    expect(audit.aiCalls).toHaveLength(3)
+    expect(audit.aiCalls[2]).toMatchObject({ status: 'error', output: null, usage: null })
+    expect(audit.aiCalls[2]?.error).toMatch(/budget/i)
+  })
+
+  it('alerts once per feature per day, not once per blocked call', async () => {
+    const { alerts, runtime } = setup({ AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '150' })
+    await runFeature(runtime, feature, request)
+    for (let i = 0; i < 5; i++) {
+      await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+    }
+    expect(alerts.alerts).toEqual([
+      {
+        kind: 'budget_exceeded',
+        feature: 'resume-parse',
+        period: '2026-12-06',
+        usedTokens: 150,
+        capTokens: 150,
+        at: expect.any(String),
+      },
+    ])
+  })
+
+  it('a feature-specific cap beats the default, and other features are unaffected', async () => {
+    const { runtime } = setup({
+      AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '100000',
+      AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '150',
+    })
+    await runFeature(runtime, feature, request)
+    await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+    await expect(runFeature(runtime, { ...feature, name: 'other' }, request)).resolves.toBeDefined()
+  })
+
+  it('has no cap, so never blocks, when nothing is configured', async () => {
+    const { runtime } = setup({})
+    for (let i = 0; i < 3; i++) await runFeature(runtime, feature, request)
+  })
+
+  it('starts a new budget, and may alert again, on the next UTC day', async () => {
+    let now = new Date('2026-12-06T23:59:00Z')
+    const { alerts, runtime } = setup({ AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '150' }, () => now)
+    await runFeature(runtime, feature, request)
+    await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+
+    now = new Date('2026-12-07T00:01:00Z')
+    await runFeature(runtime, feature, request)
+    await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+    expect(alerts.alerts.map((a) => a.period)).toEqual(['2026-12-06', '2026-12-07'])
+  })
+
+  it('counts tokens from a call whose answer was rejected', async () => {
+    const { runtime, modelClient } = setup({ AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '150' })
+    modelClient.generate = async () => ({ output: { wrong: true }, usage: { inputTokens: 100, outputTokens: 50 } })
+    await expect(runFeature(runtime, feature, request)).rejects.toThrow()
+    await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+  })
+
+  it('still blocks when the alert cannot be sent, and reports that', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const budget = createBudgetGuard({
+      config: { defaultCapTokens: 10, featureCapTokens: {} },
+      alerts: {
+        async send() {
+          throw new Error('slack down')
+        },
+      },
+    })
+    budget.record('x', { inputTokens: 10 })
+    await expect(budget.check('x')).rejects.toBeInstanceOf(BudgetExceededError)
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('budget alert'), expect.any(Error))
+    consoleError.mockRestore()
+  })
+})
+
+describe('alerts', () => {
+  it('reads recipients and the webhook from the environment, blank meaning unset', () => {
+    expect(loadAlertConfig({})).toEqual({ emailRecipients: [], slackWebhookUrl: null })
+    expect(
+      loadAlertConfig({
+        AI_ALERT_EMAIL_RECIPIENTS: 'a@example.com, b@example.com,',
+        AI_ALERT_SLACK_WEBHOOK_URL: 'https://hooks.example.com/test',
+      }),
+    ).toEqual({
+      emailRecipients: ['a@example.com', 'b@example.com'],
+      slackWebhookUrl: 'https://hooks.example.com/test',
+    })
+    expect(() => loadAlertConfig({ AI_ALERT_SLACK_WEBHOOK_URL: 'nope' })).toThrow(/valid URL/)
+  })
+
+  it('the console stub prints the alert but never the webhook URL', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sink = createConsoleAlertSink({
+      emailRecipients: ['a@example.com'],
+      slackWebhookUrl: 'https://hooks.example.com/secret-token',
+    })
+    await sink.send({
+      kind: 'budget_exceeded',
+      feature: 'x',
+      period: '2026-12-06',
+      usedTokens: 2,
+      capTokens: 1,
+      at: 'now',
+    })
+    expect(consoleError).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain('secret-token')
+    consoleError.mockRestore()
+  })
+})
+
+describe('createAiRuntime', () => {
+  it('builds a runtime that blocks at the env cap and sends one alert to the sink', async () => {
+    const alertSink = createInMemoryAlertSink()
+    const modelClient = fakeModelClient({ answer: 'hi' }) // 150 tokens per call
+    const runtime = createAiRuntime({
+      audit: createInMemoryAuditSink(),
+      modelClient,
+      alertSink,
+      env: { AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '300' },
+    })
+
+    await runFeature(runtime, feature, request)
+    await runFeature(runtime, feature, request)
+    for (let i = 0; i < 3; i++) {
+      await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+    }
+
+    expect(modelClient.requests).toHaveLength(2)
+    expect(alertSink.alerts).toHaveLength(1)
+    expect(alertSink.alerts[0]).toMatchObject({
+      kind: 'budget_exceeded',
+      feature: 'resume-parse',
+      usedTokens: 300,
+      capTokens: 300,
+    })
+  })
+})

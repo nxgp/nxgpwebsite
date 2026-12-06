@@ -1,0 +1,120 @@
+import 'server-only'
+import type { AlertSink } from './alerts'
+
+/**
+ * Per-feature token budgets, enforced here because the gateway cannot see our
+ * feature names. Tokens are used because that is what every model call reports.
+ * The window is one UTC day.
+ *
+ * Spend is kept in this process's memory. A restart resets it, and separate
+ * server instances do not share it, so the real limit can be exceeded. A shared
+ * store is a later step; see the package README.
+ */
+
+export interface BudgetConfig {
+  /** Cap for any feature without its own. Undefined means no default cap. */
+  defaultCapTokens: number | undefined
+  /** Feature name (for example `resume-parse`) to its daily cap. */
+  featureCapTokens: Record<string, number>
+}
+
+const DEFAULT_VAR = 'AI_BUDGET_DEFAULT_TOKENS_PER_DAY'
+const FEATURE_VAR = /^AI_BUDGET_([A-Z0-9_]+)_TOKENS_PER_DAY$/
+
+function parseCap(name: string, value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined
+  const cap = Number(value)
+  if (!Number.isSafeInteger(cap) || cap <= 0) {
+    throw new Error(`${name} must be a positive whole number of tokens.`)
+  }
+  return cap
+}
+
+/** `resume-parse` becomes `RESUME_PARSE`. */
+const envKey = (feature: string) => feature.toUpperCase().replace(/[^A-Z0-9]+/g, '_')
+
+/**
+ * Reads caps from the environment only. `AI_BUDGET_DEFAULT_TOKENS_PER_DAY` is the
+ * default; `AI_BUDGET_<FEATURE>_TOKENS_PER_DAY` overrides it for one feature,
+ * with the feature name upper-cased and `-` written as `_`.
+ */
+export function loadBudgetConfig(
+  env: Record<string, string | undefined> = process.env,
+): BudgetConfig {
+  const featureCapTokens: Record<string, number> = {}
+  for (const [name, value] of Object.entries(env)) {
+    const match = FEATURE_VAR.exec(name)
+    if (!match || name === DEFAULT_VAR) continue
+    const cap = parseCap(name, value)
+    if (cap !== undefined) featureCapTokens[match[1]!] = cap
+  }
+  return { defaultCapTokens: parseCap(DEFAULT_VAR, env[DEFAULT_VAR]), featureCapTokens }
+}
+
+export class BudgetExceededError extends Error {
+  constructor(
+    readonly feature: string,
+    readonly usedTokens: number,
+    readonly capTokens: number,
+  ) {
+    super(`Daily AI budget for "${feature}" is used up (${usedTokens} of ${capTokens} tokens).`)
+    this.name = 'BudgetExceededError'
+  }
+}
+
+export interface BudgetGuard {
+  /** Throws BudgetExceededError if the feature is at or over its cap. */
+  check(feature: string): Promise<void>
+  /** Adds the tokens a call used. Called for failed calls too: tokens were spent. */
+  record(feature: string, usage: { inputTokens?: number; outputTokens?: number } | null): void
+}
+
+export function createBudgetGuard(options: {
+  config: BudgetConfig
+  alerts: AlertSink
+  /** For tests. */
+  now?: () => Date
+}): BudgetGuard {
+  const now = options.now ?? (() => new Date())
+  const spent = new Map<string, number>() // `${period}|${feature}` -> tokens
+  const alerted = new Set<string>() // one alert per feature per period
+  const period = () => now().toISOString().slice(0, 10)
+
+  const capFor = (feature: string) =>
+    options.config.featureCapTokens[envKey(feature)] ?? options.config.defaultCapTokens
+
+  return {
+    async check(feature) {
+      const cap = capFor(feature)
+      if (cap === undefined) return
+      const key = `${period()}|${feature}`
+      const used = spent.get(key) ?? 0
+      if (used < cap) return
+
+      if (!alerted.has(key)) {
+        // Mark first so concurrent blocked calls do not alert twice. If the send
+        // fails it is not retried that day: the failure is reported on the console.
+        alerted.add(key)
+        try {
+          await options.alerts.send({
+            kind: 'budget_exceeded',
+            feature,
+            period: period(),
+            usedTokens: used,
+            capTokens: cap,
+            at: now().toISOString(),
+          })
+        } catch (error) {
+          // The call is blocked either way; a failed alert must not hide that.
+          console.error(`Could not send the budget alert for "${feature}":`, error)
+        }
+      }
+      throw new BudgetExceededError(feature, used, cap)
+    },
+    record(feature, usage) {
+      const tokens = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0)
+      const key = `${period()}|${feature}`
+      spent.set(key, (spent.get(key) ?? 0) + tokens)
+    },
+  }
+}
