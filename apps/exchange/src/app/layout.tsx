@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { connection } from 'next/server'
 import type { ReactNode } from 'react'
 import { isExchangeEnabled } from '../lib/flags'
+import { ExchangeHeader } from './ExchangeHeader'
 
 export const metadata: Metadata = {
   title: 'Nx Exchange',
@@ -20,7 +21,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <ExchangeHeader />
+        {children}
+      </body>
     </html>
   )
 }

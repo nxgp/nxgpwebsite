@@ -7,7 +7,8 @@
  * It starts `next start` twice:
  *   flag unset: every path under /exchange, nested, API and asset paths
  *               included, answers 404 with no page content and a noindex header.
- *   flag on:    /exchange answers 200 with the page in the body.
+ *   flag on:    /exchange answers 200 with the page and the three entry points
+ *               in the body.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -101,7 +102,11 @@ await withServer(undefined, async (base) => {
 await withServer('true', async (base) => {
   const res = await fetch(base + '/exchange', { redirect: 'manual' })
   check(res.status === 200, `flag on: GET /exchange returned ${res.status}, want 200`)
-  check((await res.text()).includes('Nx Exchange'), 'flag on: GET /exchange has no page content')
+  const body = await res.text()
+  check(body.includes('Nx Exchange'), 'flag on: GET /exchange has no page content')
+  for (const label of ['Apply as a developer', 'Sign in', 'Post a brief']) {
+    check(body.includes(`>${label}</a>`), `flag on: GET /exchange is missing the "${label}" link`)
+  }
   check(
     res.headers.get('x-robots-tag') === 'noindex, nofollow',
     'flag on: GET /exchange is missing X-Robots-Tag',
@@ -112,4 +117,4 @@ if (failures.length) {
   console.error(`check-flag: FAIL\n  ${failures.join('\n  ')}`)
   process.exit(1)
 }
-console.log(`check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange`)
+console.log(`check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points`)
