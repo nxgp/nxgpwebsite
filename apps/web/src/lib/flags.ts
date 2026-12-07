@@ -1,7 +1,8 @@
 /**
  * The one Nx Exchange flag. Read at build time, so the prerendered pages and
  * the client bundle always agree. Off unless the build sets it to "true"
- * (Vercel: on in Preview, off in Production until launch).
+ * (Vercel: off in Production until launch, and unset in Preview until the
+ * /exchange rewrite in NXGP-83 lands; before that the tab leads to a 404).
  */
 export const EXCHANGE_ENABLED = import.meta.env.VITE_EXCHANGE_ENABLED === 'true'
 

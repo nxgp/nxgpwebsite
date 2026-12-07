@@ -3,7 +3,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["CONTENTFUL_*", "VITE_*", "HYDRATION_DEBUG", "NEXT_PUBLIC_*", "EXCHANGE_ENABLED"],
+      "env": ["CONTENTFUL_*", "VITE_*", "HYDRATION_DEBUG", "NEXT_PUBLIC_*"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
     "nxgp-web#build": {

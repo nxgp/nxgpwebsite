@@ -11,10 +11,11 @@ export const metadata: Metadata = {
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  // Opt out of static rendering so the flag is read per request, not baked in
-  // at build time.
+  // Second guard behind src/proxy.ts, which already 404s every path with the
+  // flag off. connection() makes every route dynamic so the flag is read per
+  // request, not baked in at build time. When the flag is retired at launch,
+  // remove these lines (and the imports) so routes can render statically again.
   await connection()
-  // Flag off: every route, including direct URLs, answers 404.
   if (!isExchangeEnabled()) notFound()
 
   return (
