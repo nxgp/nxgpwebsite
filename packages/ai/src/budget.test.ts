@@ -144,6 +144,45 @@ describe('budget enforcement in runFeature', () => {
   })
 })
 
+describe('budget alerts, more cases', () => {
+  it('still blocks, and reports rather than throws, when the sink throws synchronously', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const budget = createBudgetGuard({
+      config: { defaultCapTokens: 10, featureCapTokens: {} },
+      alerts: {
+        send() {
+          throw new Error('sink broke')
+        },
+      },
+    })
+    budget.record('x', { inputTokens: 10 })
+
+    await expect(budget.check('x')).rejects.toBeInstanceOf(BudgetExceededError)
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('budget alert'), expect.any(Error))
+    consoleError.mockRestore()
+  })
+
+  it('sends one alert per feature when two features go over their caps', async () => {
+    const alerts = createInMemoryAlertSink()
+    const budget = createBudgetGuard({
+      config: { defaultCapTokens: undefined, featureCapTokens: { ALPHA: 10, BETA: 20 } },
+      alerts,
+      now: () => new Date('2026-12-06T10:00:00Z'),
+    })
+    budget.record('alpha', { inputTokens: 10 })
+    budget.record('beta', { inputTokens: 25 })
+
+    for (let i = 0; i < 3; i++) {
+      await expect(budget.check('alpha')).rejects.toBeInstanceOf(BudgetExceededError)
+      await expect(budget.check('beta')).rejects.toBeInstanceOf(BudgetExceededError)
+    }
+
+    expect(alerts.alerts.map((a) => [a.feature, a.usedTokens, a.capTokens])).toEqual([
+      ['alpha', 10, 10],
+      ['beta', 25, 20],
+    ])
+  })
+})
 describe('alerts', () => {
   it('reads recipients and the webhook from the environment, blank meaning unset', () => {
     expect(loadAlertConfig({})).toEqual({ emailRecipients: [], slackWebhookUrl: null })
