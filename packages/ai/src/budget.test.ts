@@ -407,10 +407,21 @@ describe('startup log of the budget caps', () => {
       AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '1000',
       AI_GATEWAY_API_KEY: 'gw-secret-key',
       AI_ALERT_SLACK_WEBHOOK_URL: 'https://hooks.example.com/services/super-secret-token',
+      // Warned about by name; its value must still never be printed.
+      AI_BUDGET_PASTED_BY_MISTAKE: 'value-that-must-not-print',
     })
+    expect(lines.warn).toHaveLength(1)
     const output = [...lines.info, ...lines.warn].join(' ')
     expect(output).not.toContain('gw-secret-key')
     expect(output).not.toContain('super-secret-token')
+    expect(output).not.toContain('value-that-must-not-print')
+  })
+
+  it('warns about a budget variable written in lower case', () => {
+    const lines = build({ ai_budget_resume_parse_tokens_per_day: '500' })
+    expect(lines.warn).toHaveLength(1)
+    expect(lines.warn[0]).toContain('ai_budget_resume_parse_tokens_per_day is not a budget variable')
+    expect(lines.info[0]).toContain('no caps set')
   })
 
   it('lists unrecognised budget variables in a stable order', () => {

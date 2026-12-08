@@ -69,15 +69,17 @@ export function loadBudgetConfig(
 }
 
 /**
- * Variables that start with `AI_BUDGET_` but are not a budget variable this layer
- * reads, for example one missing `_PER_DAY` or written in lower case. Without a
- * warning they would be ignored silently and leave the feature with no cap.
+ * Variables that start with `AI_BUDGET_` (in any case) but are not a budget
+ * variable this layer reads, for example one missing `_PER_DAY` or written in lower
+ * case. Without a warning they would be ignored silently and leave the feature with
+ * no cap. A misspelled prefix (say `AI_BUGDET_`) cannot be told apart from an
+ * unrelated variable, so it is not caught.
  */
 export function unrecognizedBudgetVars(
   env: Record<string, string | undefined> = process.env,
 ): string[] {
   return Object.keys(env)
-    .filter((name) => name.startsWith('AI_BUDGET_') && !FEATURE_VAR.test(name))
+    .filter((name) => name.toUpperCase().startsWith('AI_BUDGET_') && !FEATURE_VAR.test(name))
     .sort()
 }
 
