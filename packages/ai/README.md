@@ -65,3 +65,7 @@ pnpm --filter @nxgp/ai test
 
 The model and Langfuse are mocked. `src/live.test.ts` calls the real services and
 is skipped unless the Gateway and Langfuse keys are set.
+
+Turbo runs tasks in strict env mode, so `pnpm test` from the repo root passes the
+tests only the variables listed in `packages/ai/turbo.json` (plus system ones such
+as `PATH`). Add a new variable there when the tests need it.
