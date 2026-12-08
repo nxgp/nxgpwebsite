@@ -31,6 +31,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Routing: nxgp.io/exchange and everything under it goes to the Exchange project.
+      - run: pnpm --filter nxgp-web run check:microfrontends
       - run: pnpm exec turbo run lint typecheck test build
       # The `exchange` flag is unset in CI, so the built marketing site must not
       # link to /exchange, and every Exchange path must 404 on a real server.

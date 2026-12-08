@@ -32,10 +32,20 @@ One flag hides the whole Exchange until launch. Anything but `true`, including u
 | Marketing (`apps/web`) | `VITE_EXCHANGE_ENABLED` | at build time | no Exchange tab in the nav, the drawer or any prerendered page |
 | Exchange (`apps/exchange`) | `EXCHANGE_ENABLED` | per request, from the deployment's env | every Exchange path, API routes included, answers 404 |
 
-Leave both unset in Production until launch. In Preview, set `EXCHANGE_ENABLED` to `true` now,
-but hold off on `VITE_EXCHANGE_ENABLED` until the marketing site rewrites `/exchange` to the
-Exchange (NXGP-83); until then the tab leads to the marketing 404. Vercel applies an env var
-change only to new deployments, so redeploy a project after changing its variable.
+Leave both unset in Production until launch. In Preview set both to `true`. Vercel applies an
+env var change only to new deployments, so redeploy a project after changing its variable.
+
+**Routing.** nxgp.io uses Vercel microfrontends. `apps/web/microfrontends.json` makes the
+marketing project (`nxgpwebsite`) the default app and sends `/exchange` and `/exchange/:path*`
+to the Exchange project `nxgp-exchange`. The Exchange keeps `basePath: '/exchange'` and is
+deliberately not wrapped with `withMicrofrontends`, which doesn't support `basePath`. Marketing
+Previews reach an Exchange Preview through the group's Fallback Environment ("Same
+Environment"). Production always reaches the Exchange's Production deployment, where the flag is
+unset, so every `/exchange` path answers 404. `nxgp-exchange` is a proposed name and must match
+the Vercel project; if the project gets a different name, rename the key in
+`microfrontends.json` and in `apps/web/scripts/check-microfrontends.mjs`. Check the routing with
+`pnpm --filter nxgp-web run check:microfrontends`.
+
 Locally, copy each app's `.env.example` to `.env.local`. Check builds with
 `pnpm --filter nxgp-web run check:exchange -- --expect=off|on` and
 `pnpm --filter exchange run check:flag`.

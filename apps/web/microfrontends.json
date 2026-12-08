@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/microfrontends.json",
+  "applications": {
+    "nxgpwebsite": {
+      "packageName": "nxgp-web",
+      "development": { "fallback": "nxgp.io" }
+    },
+    "nxgp-exchange": {
+      "packageName": "exchange",
+      "routing": [
+        { "group": "exchange", "paths": ["/exchange", "/exchange/:path*"] }
+      ]
+    }
+  }
+}
