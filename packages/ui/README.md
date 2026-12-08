@@ -36,6 +36,20 @@ The `storybook` dev script runs inside the package.
 Import `@nxgp/ui/source.css` after the tokens so Tailwind generates the classes the components use.
 Next apps must list `@nxgp/ui` in `transpilePackages`.
 
-## Placeholder
+## Accessibility checks
 
-`src/basic/Smoke` is a placeholder that NXGP-20-ui-basic removes.
+Every component test renders each state and calls `expectNoAxeViolations` from `src/test/axe.ts`, which runs
+axe-core. The `color-contrast` rule is off there because jsdom cannot compute colours, so contrast can be checked
+in Storybook: the a11y addon runs axe in a real browser on every story and shows the results in its
+panel (it does not fail the build). Keyboard behaviour is tested with
+`@testing-library/user-event`. The Storybook toolbar offers 360, 768, 1024 and 1440 px viewports.
+
+## Components
+
+`basic`:
+
+- `Button`: primary, secondary and text variants, `md` and `sm` sizes, disabled. Renders `<a>` with `href`, otherwise `<button>`.
+- `TierBadge`: Verified, Certified and Nx Core.
+- `StatusPill`: ok, warn, info, neutral and danger, always with a word.
+- `Chip`: default, verified skill and Scout-set filter (editable and removable).
+- `Avatar`: square initials in 32, 40 and 48 px.

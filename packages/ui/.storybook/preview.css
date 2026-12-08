@@ -2,6 +2,9 @@
 @import 'tailwindcss';
 @import '@nxgp/tokens/theme.css';
 @import '../src/source.css';
+/* Storybook only: also scan the stories, so classes used just for story layout are generated.
+   source.css keeps them out of the apps' CSS. */
+@source '../src/**/*.stories.tsx';
 
 /* Poppins 400 and 500, shared with the marketing site. The files are not
    copied: the URL points at apps/web's copy. */
