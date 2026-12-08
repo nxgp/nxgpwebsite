@@ -6,6 +6,12 @@ export type ResumeSourceKind = (typeof RESUME_SOURCE_KINDS)[number]
 
 const source = z.enum(RESUME_SOURCE_KINDS)
 
+/** A year and month, for example 2021-03. Null when the résumé does not say. */
+const yearMonth = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected a date as YYYY-MM')
+  .nullable()
+
 const sourced = <T extends z.ZodType>(value: T) =>
   z.object({ value, source }).strict().nullable()
 
@@ -30,8 +36,8 @@ export const resumePrefillSchema = z
         .object({
           company: z.string().min(1),
           title: z.string().min(1),
-          startDate: z.string().nullable(),
-          endDate: z.string().nullable(),
+          startDate: yearMonth,
+          endDate: yearMonth,
           summary: z.string().nullable(),
           source,
         })

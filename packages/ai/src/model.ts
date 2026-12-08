@@ -20,6 +20,10 @@ export interface ModelRequest {
   content: ContentPart[]
   /** The shape the model must return. */
   schema: z.ZodType
+  /** Upper bound on the answer length, in tokens. */
+  maxOutputTokens: number
+  /** Aborted when the feature's time limit passes. Clients must stop work on it. */
+  signal: AbortSignal
   trace: TraceMeta & {
     /** When false, prompt and response text are left out of the trace. */
     recordContent: boolean
@@ -59,6 +63,8 @@ export function createGatewayModelClient(options: GatewayModelClientOptions): Mo
         instructions: request.system,
         messages: [{ role: 'user', content: request.content }],
         output: Output.object({ schema: request.schema }),
+        maxOutputTokens: request.maxOutputTokens,
+        abortSignal: request.signal,
         telemetry: {
           functionId: request.trace.functionId,
           recordInputs: request.trace.recordContent,

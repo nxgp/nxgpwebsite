@@ -22,6 +22,9 @@ export {
   type ModelResult,
 } from './model'
 export {
+  AiTimeoutError,
+  DEFAULT_MAX_OUTPUT_TOKENS,
+  DEFAULT_TIMEOUT_MS,
   runFeature,
   type AiRuntime,
   type FeatureDefinition,

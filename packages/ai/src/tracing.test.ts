@@ -4,14 +4,13 @@ import {
   SimpleSpanProcessor,
   type ReadableSpan,
 } from '@opentelemetry/sdk-trace-base'
-import { MockLanguageModelV4 } from 'ai/test'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { createInMemoryAuditSink } from './audit'
 import { parseResumeJob } from './features/resume-parse/parse-resume'
 import { createGatewayModelClient } from './model'
 import { runFeature, type AiRuntime } from './run-feature'
-import { FAKE_PREFILL, fakeStorage, textFile } from './test/fakes'
+import { FAKE_PREFILL, fakeStorage, scriptedModel, textFile } from './test/fakes'
 import {
   createLangfuseSpanProcessor,
   registerTracing,
@@ -25,20 +24,6 @@ import {
 
 const exporter = new InMemorySpanExporter()
 let tracing: Tracing
-
-function scriptedModel(answer: unknown) {
-  return new MockLanguageModelV4({
-    doGenerate: async () => ({
-      content: [{ type: 'text', text: JSON.stringify(answer) }],
-      finishReason: { unified: 'stop', raw: undefined },
-      usage: {
-        inputTokens: { total: 120, noCache: 120, cacheRead: undefined, cacheWrite: undefined },
-        outputTokens: { total: 45, text: 45, reasoning: undefined },
-      },
-      warnings: [],
-    }),
-  })
-}
 
 function runtimeFor(answer: unknown): AiRuntime {
   return {

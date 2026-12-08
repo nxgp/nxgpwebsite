@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createInMemoryAuditSink, type Actor } from '../../audit'
 import type { AiRuntime } from '../../run-feature'
 import {
+  buildMinimalPdf,
   FAKE_PREFILL,
   FAKE_RESUME_TEXT,
   fakeGithub,
@@ -90,7 +91,7 @@ describe('parseResumeJob', () => {
   })
 
   it('sends a PDF résumé to the model as a file', async () => {
-    const pdf = { bytes: new TextEncoder().encode('%PDF-1.7 fake'), mediaType: 'application/pdf' }
+    const pdf = { bytes: buildMinimalPdf(), mediaType: 'application/pdf' }
     const { modelClient, deps } = setup(FAKE_PREFILL, pdf)
 
     await parseResumeJob(deps, job)
@@ -287,6 +288,45 @@ describe('resumePrefillSchema', () => {
       education: [],
     }
     expect(resumePrefillSchema.safeParse(empty).success).toBe(true)
+  })
+
+  const withDates = (startDate: string | null, endDate: string | null) => ({
+    ...FAKE_PREFILL,
+    experience: [{ ...FAKE_PREFILL.experience[0], startDate, endDate }],
+  })
+
+  it.each([
+    ['a year and month', '2021-03', '2023-12'],
+    ['the earliest and latest months', '1999-01', '2030-12'],
+    ['a current role with no end date', '2021-03', null],
+    ['dates the résumé does not give', null, null],
+  ])('accepts %s', (_name, start, end) => {
+    expect(resumePrefillSchema.safeParse(withDates(start, end)).success).toBe(true)
+  })
+
+  it.each([
+    ['a bare year', '2021'],
+    ['month 13', '2021-13'],
+    ['month 00', '2021-00'],
+    ['a one-digit month', '2021-3'],
+    ['a slash date', '03/2021'],
+    ['a full date', '2021-03-15'],
+    ['a month name', 'March 2021'],
+    ['leading space', ' 2021-03'],
+    ['an empty string', ''],
+  ])('rejects %s as a date', (_name, bad) => {
+    expect(resumePrefillSchema.safeParse(withDates(bad, null)).success).toBe(false)
+    expect(resumePrefillSchema.safeParse(withDates(null, bad)).success).toBe(false)
+  })
+
+  it('fails the whole call when the model returns a date that is not YYYY-MM', async () => {
+    const { audit, deps } = setup(withDates('2021', null))
+
+    await expect(parseResumeJob(deps, job)).rejects.toThrow()
+
+    expect(audit.aiCalls[0]).toMatchObject({ status: 'error', output: null })
+    expect(audit.aiCalls[0]?.error).toContain('YYYY-MM')
+    expect(audit.auditEntries).toHaveLength(0)
   })
 
   it('has no field a screening decision could be written to', () => {
