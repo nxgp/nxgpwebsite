@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "typecheck": "tsc -b",
     "preview": "vite preview",
+    "check:exchange": "node scripts/check-exchange-links.mjs",
     "test:chat": "node scripts/test-chat-e2e.mjs",
     "eval": "node scripts/eval-assistant.mjs",
     "blog:fetch": "node scripts/fetch-contentful.mjs",
@@ -23,6 +24,7 @@
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
+    "@nxgp/tokens": "workspace:*",
     "@tailwindcss/vite": "^4.3.1",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.17",

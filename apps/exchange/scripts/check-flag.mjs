@@ -1,0 +1,120 @@
+/**
+ * Checks the built Exchange against the `exchange` flag (EXCHANGE_ENABLED) on a
+ * real server, not just the proxy in isolation.
+ *
+ *   pnpm --filter exchange run check:flag    (after `pnpm --filter exchange build`)
+ *
+ * It starts `next start` twice:
+ *   flag unset: every path under /exchange, nested, API and asset paths
+ *               included, answers 404 with no page content and a noindex header.
+ *   flag on:    /exchange answers 200 with the page and the three entry points
+ *               in the body.
+ */
+import { spawn } from 'node:child_process'
+import { existsSync, readdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const nextBin = createRequire(import.meta.url).resolve('next/dist/bin/next')
+
+if (!existsSync(path.join(root, '.next', 'BUILD_ID'))) {
+  console.error('check-flag: no build found. Run `pnpm --filter exchange build` first.')
+  process.exit(2)
+}
+
+const OFF_PATHS = [
+  ['GET', '/exchange'],
+  ['GET', '/exchange?x=1'],
+  ['GET', '/exchange/talent'],
+  ['GET', '/exchange/talent/abc/edit'],
+  ['GET', '/exchange/sign-in'],
+  ['GET', '/exchange/api/health'],
+  ['POST', '/exchange/api/briefs'],
+]
+// A real asset from this build, so the check covers static files too.
+const chunk = readdirSync(path.join(root, '.next', 'static', 'chunks')).find((f) => f.endsWith('.js'))
+if (!chunk) {
+  console.error('check-flag: no .js chunk in .next/static/chunks. Rebuild the Exchange.')
+  process.exit(2)
+}
+OFF_PATHS.push(['GET', `/exchange/_next/static/chunks/${chunk}`])
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const srv = createServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, () => {
+      const { port } = srv.address()
+      srv.close(() => resolve(port))
+    })
+  })
+
+async function withServer(flag, fn) {
+  const port = await freePort()
+  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1' }
+  // '' rather than deleting it: `next start` loads .env.local, which only fills
+  // variables that are undefined, so a local EXCHANGE_ENABLED=true can't leak in.
+  env.EXCHANGE_ENABLED = flag ?? ''
+  const child = spawn(process.execPath, [nextBin, 'start', '-p', String(port)], {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  const base = `http://localhost:${port}`
+  try {
+    for (let i = 0; ; i++) {
+      try {
+        await fetch(base)
+        break
+      } catch {
+        if (i > 100) throw new Error(`server on ${base} did not start`)
+        await new Promise((r) => setTimeout(r, 200))
+      }
+    }
+    await fn(base)
+  } finally {
+    child.kill()
+  }
+}
+
+const failures = []
+const check = (ok, msg) => {
+  if (!ok) failures.push(msg)
+}
+
+await withServer(undefined, async (base) => {
+  for (const [method, p] of OFF_PATHS) {
+    const res = await fetch(base + p, { method, redirect: 'manual' })
+    const body = await res.text()
+    check(res.status === 404, `flag unset: ${method} ${p} returned ${res.status}, want 404`)
+    check(body === 'Not found', `flag unset: ${method} ${p} body has page content`)
+    check(
+      res.headers.get('x-robots-tag') === 'noindex, nofollow',
+      `flag unset: ${method} ${p} is missing X-Robots-Tag`,
+    )
+  }
+})
+
+await withServer('true', async (base) => {
+  const res = await fetch(base + '/exchange', { redirect: 'manual' })
+  check(res.status === 200, `flag on: GET /exchange returned ${res.status}, want 200`)
+  const body = await res.text()
+  check(body.includes('Nx Exchange'), 'flag on: GET /exchange has no page content')
+  for (const label of ['Apply as a developer', 'Sign in', 'Post a brief']) {
+    check(body.includes(`>${label}</a>`), `flag on: GET /exchange is missing the "${label}" link`)
+  }
+  check(
+    res.headers.get('x-robots-tag') === 'noindex, nofollow',
+    'flag on: GET /exchange is missing X-Robots-Tag',
+  )
+})
+
+if (failures.length) {
+  console.error(`check-flag: FAIL\n  ${failures.join('\n  ')}`)
+  process.exit(1)
+}
+console.log(`check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points`)

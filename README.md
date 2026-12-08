@@ -22,3 +22,20 @@ pnpm run build
 
 Run one app with `pnpm --filter nxgp-web dev` (http://localhost:5173) or
 `pnpm --filter exchange dev` (http://localhost:3000/exchange).
+
+## The `exchange` flag
+
+One flag hides the whole Exchange until launch. Anything but `true`, including unset, is off.
+
+| Vercel project | Variable | Read | Off |
+|---|---|---|---|
+| Marketing (`apps/web`) | `VITE_EXCHANGE_ENABLED` | at build time | no Exchange tab in the nav, the drawer or any prerendered page |
+| Exchange (`apps/exchange`) | `EXCHANGE_ENABLED` | per request, from the deployment's env | every Exchange path, API routes included, answers 404 |
+
+Leave both unset in Production until launch. In Preview, set `EXCHANGE_ENABLED` to `true` now,
+but hold off on `VITE_EXCHANGE_ENABLED` until the marketing site rewrites `/exchange` to the
+Exchange (NXGP-83); until then the tab leads to the marketing 404. Vercel applies an env var
+change only to new deployments, so redeploy a project after changing its variable.
+Locally, copy each app's `.env.example` to `.env.local`. Check builds with
+`pnpm --filter nxgp-web run check:exchange -- --expect=off|on` and
+`pnpm --filter exchange run check:flag`.
