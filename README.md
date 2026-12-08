@@ -32,7 +32,7 @@ One flag hides the whole Exchange until launch. Anything but `true`, including u
 | Marketing (`apps/web`) | `VITE_EXCHANGE_ENABLED` | at build time | no Exchange tab in the nav, the drawer or any prerendered page |
 | Exchange (`apps/exchange`) | `EXCHANGE_ENABLED` | per request, from the deployment's env | every Exchange path, API routes included, answers 404 |
 
-Leave both unset in Production until launch. In Preview set both to `true`. Vercel applies an
+Leave both unset in Production until launch. In Preview set both to `true`, but only after the microfrontends group is set up. Vercel applies an
 env var change only to new deployments, so redeploy a project after changing its variable.
 
 **Routing.** nxgp.io uses Vercel microfrontends. `apps/web/microfrontends.json` makes the
