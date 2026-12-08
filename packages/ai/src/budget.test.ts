@@ -1,9 +1,10 @@
+import { NoObjectGeneratedError } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createConsoleAlertSink, createInMemoryAlertSink, loadAlertConfig } from './alerts'
 import { createInMemoryAuditSink } from './audit'
-import { BudgetExceededError, createBudgetGuard, loadBudgetConfig } from './budget'
-import { runFeature, type AiRuntime, type FeatureDefinition } from './run-feature'
+import { BudgetExceededError, createBudgetGuard, featureKey, loadBudgetConfig } from './budget'
+import { AiTimeoutError, runFeature, type AiRuntime, type FeatureDefinition } from './run-feature'
 import { createAiRuntime } from './runtime'
 import { fakeModelClient } from './test/fakes'
 
@@ -181,6 +182,106 @@ describe('budget alerts, more cases', () => {
       ['alpha', 10, 10],
       ['beta', 25, 20],
     ])
+  })
+})
+describe('tokens from failed calls', () => {
+  const noObject = (usage: unknown) =>
+    new NoObjectGeneratedError({
+      message: 'No object generated.',
+      text: 'not json',
+      response: {} as never,
+      usage: usage as never,
+      finishReason: 'length' as never,
+    })
+
+  it('counts the usage an error carries, logs it, and so counts toward the cap', async () => {
+    const { alerts, audit, modelClient, runtime } = setup({ AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '150' })
+    modelClient.generate = async () => {
+      throw noObject({ inputTokens: 100, outputTokens: 50 })
+    }
+
+    await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(NoObjectGeneratedError)
+    expect(audit.aiCalls[0]).toMatchObject({
+      status: 'error',
+      usage: { inputTokens: 100, outputTokens: 50 },
+    })
+
+    await expect(runFeature(runtime, feature, request)).rejects.toBeInstanceOf(BudgetExceededError)
+    expect(alerts.alerts).toHaveLength(1)
+  })
+
+  it('does not count a failed call twice when the model also returned usage', async () => {
+    const { runtime, modelClient } = setup({ AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '200' })
+    modelClient.generate = async () => ({ output: { wrong: true }, usage: { inputTokens: 100, outputTokens: 50 } })
+    await expect(runFeature(runtime, feature, request)).rejects.toThrow() // 150 of 200
+    modelClient.generate = async () => ({ output: { answer: 'hi' }, usage: { inputTokens: 10 } })
+    await expect(runFeature(runtime, feature, request)).resolves.toBeDefined() // still under the cap
+  })
+
+  it.each([
+    ['a plain error', new Error('gateway down')],
+    ['usage that is not numbers', { usage: { inputTokens: 'lots' } }],
+    ['negative usage', { usage: { inputTokens: -5 } }],
+  ])('counts nothing for %s, and logs null usage', async (_name, thrown) => {
+    const { audit, modelClient, runtime } = setup({ AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '10' })
+    modelClient.generate = async () => {
+      throw thrown
+    }
+    await expect(runFeature(runtime, feature, request)).rejects.toBe(thrown)
+    expect(audit.aiCalls[0]?.usage).toBeNull()
+    await expect(runFeature(runtime, feature, request)).rejects.not.toBeInstanceOf(BudgetExceededError)
+  })
+
+  it('a call that times out has no usage: its tokens are not counted', async () => {
+    const { audit, modelClient, runtime } = setup({ AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '10' })
+    modelClient.generate = () => new Promise(() => {}) // never answers
+    await expect(
+      runFeature(runtime, { ...feature, timeoutMs: 20 }, request),
+    ).rejects.toBeInstanceOf(AiTimeoutError)
+    expect(audit.aiCalls[0]).toMatchObject({ status: 'error', usage: null })
+
+    // Not counted, so the feature is not blocked afterwards.
+    modelClient.generate = async () => ({ output: { answer: 'hi' }, usage: { inputTokens: 1 } })
+    await expect(runFeature(runtime, feature, request)).resolves.toBeDefined()
+  })
+})
+
+describe('featureKey', () => {
+  it('maps differently written names of one feature to one key', () => {
+    expect(featureKey('resume-parse')).toBe('RESUME_PARSE')
+    expect(featureKey('RESUME_PARSE')).toBe('RESUME_PARSE')
+    expect(featureKey('Resume_Parse')).toBe('RESUME_PARSE')
+    expect(featureKey('scout2')).toBe('SCOUT2')
+  })
+
+  it.each(['', ' ', 'resume parse', 'resume--parse', '-resume', 'resume-', '1resume', 'résumé', 'a.b', 'a/b'])(
+    'rejects the invalid name "%s" clearly',
+    (name) => {
+      expect(() => featureKey(name)).toThrow(/Invalid feature name/)
+    },
+  )
+
+  it('the cap lookup and the counter share the key, whichever way the name is written', async () => {
+    const alerts = createInMemoryAlertSink()
+    const budget = createBudgetGuard({
+      config: loadBudgetConfig({ AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '100' }),
+      alerts,
+    })
+    budget.record('resume-parse', { inputTokens: 60 })
+    budget.record('RESUME_PARSE', { inputTokens: 40 })
+
+    await expect(budget.check('Resume_Parse')).rejects.toBeInstanceOf(BudgetExceededError)
+    await expect(budget.check('resume-parse')).rejects.toBeInstanceOf(BudgetExceededError)
+    expect(alerts.alerts).toHaveLength(1)
+  })
+
+  it('rejects an invalid name in runFeature before any model call, and logs it', async () => {
+    const { audit, modelClient, runtime } = setup({ AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '1000' })
+    await expect(
+      runFeature(runtime, { ...feature, name: 'bad name!' }, request),
+    ).rejects.toThrow(/Invalid feature name/)
+    expect(modelClient.requests).toHaveLength(0)
+    expect(audit.aiCalls[0]).toMatchObject({ status: 'error' })
   })
 })
 describe('alerts', () => {

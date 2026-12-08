@@ -71,17 +71,64 @@ blocked call. Caps come from env vars only (see `.env.example`):
 | `AI_ALERT_EMAIL_RECIPIENTS` | Comma-separated emails for alerts |
 | `AI_ALERT_SLACK_WEBHOOK_URL` | Slack incoming webhook (secret) |
 
-The values in `.env.example` are placeholders. Only a console stub and an in-memory
-sink exist; real Slack and email senders are not built. Spend is counted in process
-memory, so a restart resets it and separate server instances do not share it.
-Checking happens before the call, so concurrent calls can overshoot a cap slightly.
+The values in `.env.example` are placeholders.
 
+**Why in our code.** The AI Gateway cannot see our feature names, so per-feature
+budgets are enforced here. Spec §13 puts budgets at the Gateway; a Gateway budget
+is to be set as a backstop on top of these caps. **It is not configured yet.**
+
+**Gateway backstop (to do, needs dashboard access).** Per the Vercel docs, Gateway
+budgets exist per team, project, API key or user, are in money (not tokens), and
+reject requests with HTTP 402 once spend reaches the limit. They are soft caps: the
+request that crosses the limit still completes. Because the Gateway never sees
+feature names, a per-feature backstop means one Gateway API key per feature, each
+with its own budget (`vercel ai-gateway budgets set api-key <key> --amount <n>
+--refresh-period daily`, or the dashboard), with that key supplied to the feature as
+`AI_GATEWAY_API_KEY`. Nothing in this repo sets a budget; someone with access to the
+team's Vercel AI Gateway settings must do it.
+
+**Feature names.** A feature name is letters and digits joined by single `-` or `_`,
+starting with a letter, and anything else is rejected. `featureKey()` turns it into
+the key used for both the cap lookup and the counter, so `resume-parse` and
+`RESUME_PARSE` are the same feature.
+
+**Which tokens count.** Successful calls, calls whose answer fails validation, and
+failed calls whose error carries usage (`NoObjectGeneratedError` does) are counted,
+and the usage is written to the failed call's log record. A call that **times out**
+has no usage, so its tokens are **not** counted, even if the provider bills them.
+
+**Singleton.** Call `createAiRuntime` once per process and keep it at module level.
+Each runtime has its own in-memory counter, so a runtime built per request starts at
+zero every time and the cap does not hold.
+
+**Instances.** The counter is in process memory: a restart resets it, and it is not
+shared across Vercel instances, so it does not enforce the cap across instances. A
+shared counter is a follow-up. Checking happens before the call and spend is
+recorded after it, so calls already in flight are all allowed. A burst of parallel
+calls can exceed the cap by roughly (calls in flight minus calls the cap allows) times
+tokens per call, until the first results are recorded.
+
+**Alerts are console-only for now.** Real Slack and email senders are not built. The
+guardrail test bans `fetch` and Slack imports in the scanned source, so a real Slack
+sink must live outside it: in the app layer, or in a separate file or package with an
+explicit allowlist in `src/guardrails.test.ts`.
+
+**Planned Slack sink.** It will be a separate module outside `packages/ai/src`
+(for example in the app that owns the runtime, or a small package such as
+`packages/ai-alerts`). It implements `AlertSink` and is passed to `createAiRuntime`
+as `alertSink`, so `packages/ai` never imports Slack or calls `fetch`. It posts the
+alert to the incoming webhook from `loadAlertConfig().slackWebhookUrl`, which stays
+in env and is never logged. It must stay short and failure-tolerant: the budget
+guard already limits the wait to a few seconds and logs a failed send instead of
+failing the call. If it moves into a package, add only that path to the allowlist in
+`src/guardrails.test.ts`. The location is a proposal and needs the lead's sign-off.
 ## Guardrails
 
 Nothing here records an adverse decision about a person, approves a profile, or sends
 anything to a client. `src/guardrails.test.ts` checks it: behaviour tests (a model that
 answers with a rejection or approval is refused; a hostile résumé changes nothing) plus
-static tripwires on exported names, audit actions and banned send libraries.
+static tripwires on exported names (the decision-word scan looks at exported names only),
+audit actions and banned send libraries.
 
 ## Tests
 

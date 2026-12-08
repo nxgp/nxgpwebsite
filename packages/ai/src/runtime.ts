@@ -11,6 +11,12 @@ import type { AiRuntime } from './run-feature'
  * lands; until then use `createInMemoryAuditSink()`. Pass `modelClient` to
  * replace the Vercel AI Gateway client, for tests. Per-feature budgets come from
  * the environment; alertSink receives over-budget alerts (console stub by default).
+ *
+ * Call this ONCE per process and keep the result at module level. Each runtime
+ * owns its own in-memory spend counter, so a runtime built per request or per job
+ * starts every time at zero and the cap never holds. Even then the counter is not
+ * shared across server instances (for example on Vercel); a shared counter is a
+ * follow-up, and a Gateway budget is the hard backstop.
  */
 export function createAiRuntime(options: {
   audit: AuditSink

@@ -2,19 +2,23 @@ import 'server-only'
 import type { AlertSink } from './alerts'
 
 /**
- * Per-feature token budgets, enforced here because the gateway cannot see our
- * feature names. Tokens are used because that is what every model call reports.
- * The window is one UTC day.
+ * Per-feature token budgets, enforced here because the AI Gateway cannot see our
+ * feature names (spec §13 puts budgets at the Gateway; a Gateway budget will be set
+ * as a hard backstop on top of these). Tokens are used because that is what every
+ * model call reports. The window is one UTC day.
  *
  * Spend is kept in this process's memory. A restart resets it, and separate
- * server instances do not share it, so the real limit can be exceeded. A shared
- * store is a later step; see the package README.
+ * server instances (for example on Vercel) do not share it, so this guard does not
+ * enforce the cap across instances; a shared counter is a follow-up. Keep ONE guard
+ * per process: build the runtime once (see createAiRuntime), because every guard
+ * starts with a fresh counter. Calls that time out report no usage, so their
+ * tokens are not counted.
  */
 
 export interface BudgetConfig {
   /** Cap for any feature without its own. Undefined means no default cap. */
   defaultCapTokens: number | undefined
-  /** Feature name (for example `resume-parse`) to its daily cap. */
+  /** Feature key (see `featureKey`, for example `RESUME_PARSE`) to its daily cap. */
   featureCapTokens: Record<string, number>
 }
 
@@ -30,9 +34,22 @@ function parseCap(name: string, value: string | undefined): number | undefined {
   return cap
 }
 
-/** `resume-parse` becomes `RESUME_PARSE`. */
-const envKey = (feature: string) => feature.toUpperCase().replace(/[^A-Z0-9]+/g, '_')
+const FEATURE_NAME = /^[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*$/
 
+/**
+ * The one place a feature name becomes a key. The cap lookup (the env var name)
+ * and the spend counter both use it, so `resume-parse` and `RESUME_PARSE` are
+ * the same feature. A name must be letters and digits joined by single `-` or
+ * `_`, starting with a letter; anything else is rejected.
+ */
+export function featureKey(name: string): string {
+  if (!FEATURE_NAME.test(name)) {
+    throw new Error(
+      `Invalid feature name "${name}": use letters and digits joined by single "-" or "_", starting with a letter.`,
+    )
+  }
+  return name.toUpperCase().replace(/-/g, '_')
+}
 /**
  * Reads caps from the environment only. `AI_BUDGET_DEFAULT_TOKENS_PER_DAY` is the
  * default; `AI_BUDGET_<FEATURE>_TOKENS_PER_DAY` overrides it for one feature,
@@ -69,25 +86,31 @@ export interface BudgetGuard {
   record(feature: string, usage: { inputTokens?: number; outputTokens?: number } | null): void
 }
 
+const DEFAULT_ALERT_TIMEOUT_MS = 5_000
+
 export function createBudgetGuard(options: {
   config: BudgetConfig
   alerts: AlertSink
+  /** How long to wait for an alert to be sent before giving up. Default 5000 ms. */
+  alertTimeoutMs?: number
   /** For tests. */
   now?: () => Date
 }): BudgetGuard {
   const now = options.now ?? (() => new Date())
+  const alertTimeoutMs = options.alertTimeoutMs ?? DEFAULT_ALERT_TIMEOUT_MS
   const spent = new Map<string, number>() // `${period}|${feature}` -> tokens
   const alerted = new Set<string>() // one alert per feature per period
   const period = () => now().toISOString().slice(0, 10)
 
-  const capFor = (feature: string) =>
-    options.config.featureCapTokens[envKey(feature)] ?? options.config.defaultCapTokens
+  const capFor = (key: string) =>
+    options.config.featureCapTokens[key] ?? options.config.defaultCapTokens
 
   return {
     async check(feature) {
-      const cap = capFor(feature)
+      const name = featureKey(feature)
+      const cap = capFor(name)
       if (cap === undefined) return
-      const key = `${period()}|${feature}`
+      const key = `${period()}|${name}`
       const used = spent.get(key) ?? 0
       if (used < cap) return
 
@@ -95,25 +118,41 @@ export function createBudgetGuard(options: {
         // Mark first so concurrent blocked calls do not alert twice. If the send
         // fails it is not retried that day: the failure is reported on the console.
         alerted.add(key)
+        let timer: ReturnType<typeof setTimeout> | undefined
         try {
-          await options.alerts.send({
-            kind: 'budget_exceeded',
-            feature,
-            period: period(),
-            usedTokens: used,
-            capTokens: cap,
-            at: now().toISOString(),
-          })
+          // A sink that never settles must not hang the call, so the wait has a limit.
+          const sent = Promise.resolve().then(() =>
+            options.alerts.send({
+              kind: 'budget_exceeded',
+              feature,
+              period: period(),
+              usedTokens: used,
+              capTokens: cap,
+              at: now().toISOString(),
+            }),
+          )
+          sent.catch(() => {}) // a late failure after the timeout is already reported
+          await Promise.race([
+            sent,
+            new Promise<never>((_, fail) => {
+              timer = setTimeout(
+                () => fail(new Error(`Alert send timed out after ${alertTimeoutMs} ms`)),
+                alertTimeoutMs,
+              )
+            }),
+          ])
         } catch (error) {
           // The call is blocked either way; a failed alert must not hide that.
           console.error(`Could not send the budget alert for "${feature}":`, error)
+        } finally {
+          clearTimeout(timer)
         }
       }
       throw new BudgetExceededError(feature, used, cap)
     },
     record(feature, usage) {
       const tokens = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0)
-      const key = `${period()}|${feature}`
+      const key = `${period()}|${featureKey(feature)}`
       spent.set(key, (spent.get(key) ?? 0) + tokens)
     },
   }

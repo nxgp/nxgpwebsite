@@ -1,4 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import * as publicApi from './index'
 import { createInMemoryAuditSink } from './audit'
@@ -22,6 +25,30 @@ const prefixOf = (url: URL) => url.pathname.split('/src/')[1]
 
 const DECISION_WORDS = /reject|declin|downgrad|suspend|approv|ban\b|blacklist|disqualif|shortlist|hire/i
 
+/** Source with comments removed. */
+const stripComments = (text: string) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+/**
+ * Names a file exports that look like a decision about a person. Only exported
+ * names count, so `Promise.reject`, local helpers and comments do not trip it.
+ */
+function decisionExports(text: string): string[] {
+  const code = stripComments(text)
+  const names: string[] = []
+  for (const m of code.matchAll(
+    /\bexport\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/g,
+  )) {
+    names.push(m[1]!)
+  }
+  for (const m of code.matchAll(/\bexport\s*(?:type\s*)?\{([^}]*)\}/g)) {
+    for (const part of m[1]!.split(',')) {
+      const spec = part.trim().replace(/^type\s+/, '')
+      if (spec) names.push(spec.split(/\s+as\s+/).pop()!.trim())
+    }
+  }
+  return names.filter((name) => DECISION_WORDS.test(name))
+}
 describe('guardrail: no adverse decisions or approvals', () => {
   it('scans the real source files (not an empty list)', () => {
     expect(sources().length).toBeGreaterThan(8)
@@ -41,13 +68,55 @@ describe('guardrail: no adverse decisions or approvals', () => {
     }
   })
 
-  it('source has no code that rejects, approves, suspends or downgrades anyone', () => {
-    // Comments may mention these words ("never rejects anyone"), code may not.
-    const code = (text: string) =>
-      text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  it('no source file exports a name that rejects, approves, suspends or downgrades anyone', () => {
     for (const { url, text } of sources()) {
-      expect(code(text), prefixOf(url)).not.toMatch(DECISION_WORDS)
+      expect(decisionExports(text), prefixOf(url)).toEqual([])
     }
+  })
+
+  it('the decision scan looks at exported names only: Promise.reject and comments do not trip it', () => {
+    const code = `
+      // Never rejects anyone. Approve flows live elsewhere.
+      /* downgrade, suspend */
+      import { confirm } from './confirm'
+      const failed = Promise.reject(new Error('boom'))
+      function approveInternally() {}
+      export const parse = async () => failed
+      export { parse as parseAgain }
+    `
+    expect(decisionExports(code)).toEqual([])
+  })
+
+  it('the decision scan still catches an exported function named like a decision', () => {
+    expect(decisionExports('export async function rejectApplicant() {}')).toEqual(['rejectApplicant'])
+    expect(decisionExports('export const approveProfile = () => {}')).toEqual(['approveProfile'])
+    expect(decisionExports('export class SuspendUser {}')).toEqual(['SuspendUser'])
+    expect(decisionExports("export { go as downgradeTier, ok } from './x'")).toEqual(['downgradeTier'])
+    expect(decisionExports("export { type ShortlistResult } from './x'")).toEqual(['ShortlistResult'])
+  })
+  it('the real-source scan catches a decision export in an actual file on disk', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nxgp-ai-guardrail-'))
+    try {
+      mkdirSync(join(dir, 'nested'))
+      writeFileSync(join(dir, 'clean.ts'), 'export const parse = async () => 1\n')
+      writeFileSync(
+        join(dir, 'nested', 'applicants.ts'),
+        "export async function rejectApplicant(id: string) { return id }\n",
+      )
+      // Test files are ignored by the scan, like in the real tree.
+      writeFileSync(join(dir, 'ignored.test.ts'), 'export function rejectApplicant() {}\n')
+
+      const files = sourceFiles(pathToFileURL(dir + sep))
+      expect(files.map((url) => url.pathname.split('/').pop()).sort()).toEqual(['applicants.ts', 'clean.ts'])
+
+      const found = files.flatMap((url) =>
+        decisionExports(readFileSync(url, 'utf8')).map((name) => [url.pathname.split('/').pop(), name]),
+      )
+      expect(found).toEqual([['applicants.ts', 'rejectApplicant']])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    expect(existsSync(dir)).toBe(false)
   })
 
   it('the résumé output cannot carry a decision: strict schema, no status or score fields', () => {

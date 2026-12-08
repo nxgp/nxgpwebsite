@@ -1,9 +1,14 @@
 import 'server-only'
 
 /**
- * Where team alerts go. Only a console and an in-memory stub exist: the real
- * Slack and email senders are not built yet. When they are, implement
- * `AlertSink` and pass it to `createAiRuntime`.
+ * Where team alerts go. Only a console and an in-memory stub exist, so alerts
+ * are console-only: the real Slack and email senders are not built yet. When they
+ * are, implement `AlertSink` and pass it to `createAiRuntime`.
+ *
+ * A real Slack sink must NOT live in this scanned source: guardrails.test.ts
+ * bans `fetch` and Slack imports here, so that nothing in the AI layer can send
+ * anything outward by accident. Put it in the app layer, or in a separate file or
+ * package with an explicit allowlist in that test.
  */
 
 export interface Alert {
@@ -59,7 +64,7 @@ export function createConsoleAlertSink(config: AlertConfig): AlertSink {
     async send(alert) {
       console.error('[nxgp/ai alert]', {
         ...alert,
-        wouldEmail: config.emailRecipients,
+        wouldEmail: `${config.emailRecipients.length} email recipients`,
         wouldPostToSlack: config.slackWebhookUrl !== null,
       })
     },

@@ -44,6 +44,7 @@ export {
 export {
   BudgetExceededError,
   createBudgetGuard,
+  featureKey,
   loadBudgetConfig,
   type BudgetConfig,
   type BudgetGuard,
