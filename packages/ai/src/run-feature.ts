@@ -20,6 +20,10 @@ export interface FeatureDefinition<O> {
   schema: z.ZodType<O>
   /** Gateway model id. Defaults to the runtime's default model. */
   model?: string
+  /** Upper bound on the answer length, in tokens. Defaults to DEFAULT_MAX_OUTPUT_TOKENS. */
+  maxOutputTokens?: number
+  /** Time limit for the model call, in milliseconds. Defaults to DEFAULT_TIMEOUT_MS. */
+  timeoutMs?: number
   /**
    * Whether prompt and response text go to the trace tool. Turn off for features
    * that handle personal data until retention is decided. The AI call log is
@@ -53,12 +57,34 @@ export interface FeatureResult<O> {
   callId: string
 }
 
+/** Room for a long structured answer, yet a hard stop on a runaway one. */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 4096
+/** A structured answer from a PDF can take a while, but a job should never hang. */
+export const DEFAULT_TIMEOUT_MS = 60_000
+
 const MAX_ERROR_LENGTH = 500
+
+export class AiTimeoutError extends Error {
+  constructor(feature: string, timeoutMs: number) {
+    super(`AI call for "${feature}" timed out after ${timeoutMs} ms`)
+    this.name = 'AiTimeoutError'
+  }
+}
+
+function positiveInteger(value: number, name: string, feature: string): number {
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} for "${feature}" must be a positive integer, got ${value}`)
+  }
+  return value
+}
 
 /**
  * The one entry point for AI calls. Every call: runs against the validated
  * schema, is traced, and writes one log record (model, prompt version, inputs,
  * outputs, cited sources), whether it succeeds or fails.
+ *
+ * Each call has an output length cap and a time limit, both set per feature. A
+ * call that runs out of time fails with AiTimeoutError and is logged as failed.
  *
  * If the log of a successful call cannot be written, the call fails: no output
  * leaves unlogged. If the log of a failed call cannot be written, the original
@@ -69,6 +95,16 @@ export async function runFeature<O>(
   feature: FeatureDefinition<O>,
   request: FeatureRequest<O>,
 ): Promise<FeatureResult<O>> {
+  const maxOutputTokens = positiveInteger(
+    feature.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+    'maxOutputTokens',
+    feature.name,
+  )
+  const timeoutMs = positiveInteger(
+    feature.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    'timeoutMs',
+    feature.name,
+  )
   const callId = newId('aic')
   const model = feature.model ?? runtime.defaultModel
   const startedAt = new Date()
@@ -91,27 +127,46 @@ export async function runFeature<O>(
     durationMs: Date.now() - startedAt.getTime(),
   })
 
+  // The time limit is enforced twice: the signal tells the client to stop, and
+  // the race guarantees the job gets an answer even if a client ignores it.
+  const controller = new AbortController()
+  const timeoutError = new AiTimeoutError(feature.name, timeoutMs)
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort(timeoutError)
+      reject(timeoutError)
+    }, timeoutMs)
+  })
+
   let result: ModelResult | undefined
   let output: O
   let record: AiCallRecord
   try {
-    result = await runtime.modelClient.generate({
-      model,
-      system: feature.prompt.system,
-      content: request.content,
-      schema: feature.schema,
-      trace: {
-        functionId: feature.name,
-        metadata: {
-          feature: feature.name,
-          promptId: feature.prompt.id,
-          promptVersion: feature.prompt.version,
-          aiCallId: callId,
+    result = await Promise.race([
+      runtime.modelClient.generate({
+        model,
+        system: feature.prompt.system,
+        content: request.content,
+        schema: feature.schema,
+        maxOutputTokens,
+        signal: controller.signal,
+        trace: {
+          functionId: feature.name,
+          metadata: {
+            feature: feature.name,
+            promptId: feature.prompt.id,
+            promptVersion: feature.prompt.version,
+            aiCallId: callId,
+          },
+          userId: request.actor.type === 'user' ? request.actor.id : undefined,
+          recordContent: feature.traceContent,
         },
-        userId: request.actor.type === 'user' ? request.actor.id : undefined,
-        recordContent: feature.traceContent,
-      },
-    })
+      }),
+      deadline,
+    ])
     // Validate here too, so a different ModelClient cannot skip the schema.
     output = feature.schema.parse(result.output)
     record = finish({
@@ -121,7 +176,9 @@ export async function runFeature<O>(
       usage: result.usage,
       error: null,
     })
-  } catch (error) {
+  } catch (caught) {
+    // An abort surfaces as an AbortError from the client; report it as the timeout.
+    const error = timedOut ? timeoutError : caught
     // Tokens were spent even if the answer was rejected, so keep the usage.
     const failed = finish({
       status: 'error',
@@ -136,6 +193,8 @@ export async function runFeature<O>(
       console.error(`Could not write the AI call log for failed call ${callId}:`, logError)
     })
     throw error
+  } finally {
+    clearTimeout(timer)
   }
 
   await runtime.audit.logAiCall(record)

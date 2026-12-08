@@ -49,6 +49,8 @@ export const MAX_RESUME_BYTES = 5 * 1024 * 1024
 const PDF = 'application/pdf'
 const TEXT = 'text/plain'
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] // "%PDF-"
+// The PDF spec puts "startxref" and "%%EOF" within the last 1024 bytes.
+const PDF_TAIL_BYTES = 1024
 
 export const resumeParseFeature: FeatureDefinition<ResumePrefill> = {
   name: 'resume-parse',
@@ -138,6 +140,14 @@ function readResume(file: { bytes: Uint8Array; mediaType: string }): Resume {
   if (mediaType === PDF) {
     if (!PDF_MAGIC.every((byte, i) => file.bytes[i] === byte)) {
       throw new Error('The résumé file is labelled PDF but is not a PDF.')
+    }
+    // A PDF that is cut off or damaged has no cross-reference pointer and end marker.
+    const tail = new TextDecoder('latin1').decode(file.bytes.slice(-PDF_TAIL_BYTES))
+    const startxref = tail.lastIndexOf('startxref')
+    if (startxref === -1 || tail.indexOf('%%EOF', startxref) === -1) {
+      throw new Error(
+        'The résumé PDF looks cut off or damaged (no startxref and %%EOF at the end). Upload it again.',
+      )
     }
     return { mediaType, bytes: file.bytes }
   }

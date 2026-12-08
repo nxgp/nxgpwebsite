@@ -57,22 +57,37 @@ export interface AuditSink {
   writeAudit(entry: AuditInput): Promise<void>
 }
 
-/** In-memory stand-in for 1.4. Not durable: do not use outside tests and local runs. */
+/**
+ * In-memory stand-in for 1.4. Not durable: records vanish when the process ends.
+ * It refuses to run when NODE_ENV is "production" so it can never silently drop
+ * records there; use the 1.4-backed sink instead.
+ */
 export interface InMemoryAuditSink extends AuditSink {
   readonly aiCalls: readonly AiCallRecord[]
   readonly auditEntries: readonly AuditEntry[]
 }
 
+function refuseInProduction(): void {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'The in-memory audit sink drops records when the process ends, so it cannot run in production. Use the sink backed by 1.4.',
+    )
+  }
+}
+
 export function createInMemoryAuditSink(): InMemoryAuditSink {
+  refuseInProduction()
   const aiCalls: AiCallRecord[] = []
   const auditEntries: AuditEntry[] = []
   return {
     aiCalls,
     auditEntries,
     async logAiCall(record) {
+      refuseInProduction()
       aiCalls.push(record)
     },
     async writeAudit(entry) {
+      refuseInProduction()
       auditEntries.push({ ...entry, id: newId('aud'), at: new Date().toISOString() })
     },
   }

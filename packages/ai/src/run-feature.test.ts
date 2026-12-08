@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createInMemoryAuditSink, type Actor } from './audit'
-import { runFeature, type AiRuntime, type FeatureDefinition } from './run-feature'
+import {
+  AiTimeoutError,
+  DEFAULT_MAX_OUTPUT_TOKENS,
+  runFeature,
+  type AiRuntime,
+  type FeatureDefinition,
+} from './run-feature'
 import { fakeModelClient } from './test/fakes'
 
 const feature: FeatureDefinition<{ answer: string }> = {
@@ -134,6 +140,151 @@ describe('runFeature', () => {
     consoleError.mockRestore()
   })
 
+  describe('output cap and time limit', () => {
+    it('passes the default limits to the model client', async () => {
+      const { modelClient, runtime } = setup({ answer: 'hi' })
+
+      await runFeature(runtime, feature, makeRequest())
+
+      expect(modelClient.requests[0]).toMatchObject({ maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS })
+      expect(modelClient.requests[0]?.signal.aborted).toBe(false)
+    })
+
+    it('lets each feature set its own limits', async () => {
+      const { modelClient, runtime } = setup({ answer: 'hi' })
+
+      await runFeature(runtime, { ...feature, maxOutputTokens: 256, timeoutMs: 5_000 }, makeRequest())
+
+      expect(modelClient.requests[0]).toMatchObject({ maxOutputTokens: 256 })
+    })
+
+    it.each([
+      ['maxOutputTokens', { maxOutputTokens: 0 }],
+      ['maxOutputTokens', { maxOutputTokens: 1.5 }],
+      ['timeoutMs', { timeoutMs: -1 }],
+      ['timeoutMs', { timeoutMs: Number.NaN }],
+    ])('refuses an invalid %s before calling the model', async (name, limits) => {
+      const { modelClient, runtime } = setup({ answer: 'hi' })
+
+      await expect(
+        runFeature(runtime, { ...feature, ...limits }, makeRequest()),
+      ).rejects.toThrow(new RegExp(`${name} for "demo" must be a positive integer`))
+      expect(modelClient.requests).toHaveLength(0)
+    })
+
+    it('stops a call that runs out of time and logs it as failed', async () => {
+      const audit = createInMemoryAuditSink()
+      let sawAbort = false
+      const runtime: AiRuntime = {
+        audit,
+        defaultModel: 'test/default-model',
+        modelClient: {
+          // A well-behaved client: it stops work when told to.
+          generate: ({ signal }) =>
+            new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => {
+                sawAbort = true
+                reject(signal.reason)
+              })
+            }),
+        },
+      }
+
+      await expect(
+        runFeature(runtime, { ...feature, timeoutMs: 30 }, makeRequest()),
+      ).rejects.toBeInstanceOf(AiTimeoutError)
+
+      expect(sawAbort).toBe(true)
+      expect(audit.aiCalls).toHaveLength(1)
+      expect(audit.aiCalls[0]).toMatchObject({
+        status: 'error',
+        output: null,
+        sources: [],
+        error: 'AiTimeoutError: AI call for "demo" timed out after 30 ms',
+      })
+    })
+
+    it('still times out when the client ignores the abort signal', async () => {
+      const audit = createInMemoryAuditSink()
+      const runtime: AiRuntime = {
+        audit,
+        defaultModel: 'test/default-model',
+        // A badly behaved client: it never settles and never looks at the signal.
+        modelClient: { generate: () => new Promise(() => {}) },
+      }
+
+      await expect(
+        runFeature(runtime, { ...feature, timeoutMs: 30 }, makeRequest()),
+      ).rejects.toBeInstanceOf(AiTimeoutError)
+
+      expect(audit.aiCalls).toHaveLength(1)
+      expect(audit.aiCalls[0]?.status).toBe('error')
+      expect(audit.aiCalls[0]?.error).toContain('AiTimeoutError')
+    })
+
+    it('does not time out a call that finishes in time, and leaves no timer behind', async () => {
+      vi.useFakeTimers()
+      try {
+        const { audit, runtime } = setup({ answer: 'hi' })
+
+        await runFeature(runtime, { ...feature, timeoutMs: 1_000 }, makeRequest())
+
+        expect(vi.getTimerCount()).toBe(0)
+        expect(audit.aiCalls[0]?.status).toBe('ok')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  describe('in parallel', () => {
+    it('writes exactly one log record per call, successes and failures alike', async () => {
+      const audit = createInMemoryAuditSink()
+      const runtime: AiRuntime = {
+        audit,
+        defaultModel: 'test/default-model',
+        modelClient: {
+          async generate({ content }) {
+            const part = content[0]
+            const n = part?.type === 'text' ? Number(part.text) : -1
+            // Different delays, so the calls finish out of order.
+            await new Promise((resolve) => setTimeout(resolve, (n * 7) % 25))
+            if (n % 5 === 0) throw new Error(`model failed for ${n}`)
+            return { output: { answer: `answer ${n}` }, usage: { inputTokens: 1, outputTokens: 1 } }
+          },
+        },
+      }
+
+      const outcomes = await Promise.allSettled(
+        Array.from({ length: 25 }, (_, n) =>
+          runFeature(runtime, feature, {
+            ...makeRequest(),
+            content: [{ type: 'text', text: String(n) }],
+            input: { n },
+          }),
+        ),
+      )
+
+      expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(20)
+      expect(outcomes.filter((o) => o.status === 'rejected')).toHaveLength(5)
+
+      // One record per call: every call number appears exactly once.
+      expect(audit.aiCalls).toHaveLength(25)
+      const numbers = audit.aiCalls.map((r) => (r.input as { n: number }).n).sort((a, b) => a - b)
+      expect(numbers).toEqual(Array.from({ length: 25 }, (_, n) => n))
+      expect(new Set(audit.aiCalls.map((r) => r.id)).size).toBe(25)
+
+      // Each record says what happened to its own call, not to a neighbour's.
+      for (const record of audit.aiCalls) {
+        const n = (record.input as { n: number }).n
+        if (n % 5 === 0) {
+          expect(record).toMatchObject({ status: 'error', error: `Error: model failed for ${n}` })
+        } else {
+          expect(record).toMatchObject({ status: 'ok', output: { answer: `answer ${n}` } })
+        }
+      }
+    })
+  })
   it('fails the call if the log cannot be written, so no output leaves unlogged', async () => {
     const { runtime } = setup({ answer: 'hi' })
     runtime.audit = {

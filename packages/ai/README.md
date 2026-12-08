@@ -16,6 +16,25 @@ const runtime = createAiRuntime({ audit: createInMemoryAuditSink() })
 const { prefill } = await parseResumeJob({ runtime, storage }, job)
 ```
 
+## Flush tracing on Vercel
+
+On Vercel the process can be frozen or ended as soon as the response or job
+returns, and spans that have not been sent are lost. Callers must flush before
+that: `await tracing.forceFlush()` at the end of the job, or inside Next.js
+`after()` for work started in a request.
+
+```ts
+const tracing = registerTracing(loadAiConfig())
+// ...
+after(() => tracing.forceFlush())    // or: await tracing.forceFlush() at the end of the job
+```
+
+## Limits
+
+Each feature sets `maxOutputTokens` (default 4096) and `timeoutMs` (default
+60 000) on its `FeatureDefinition`. A call that runs out of time fails with
+`AiTimeoutError` and is logged as a failed call.
+
 ## Layout
 
 | Path | What |
@@ -30,7 +49,8 @@ const { prefill } = await parseResumeJob({ runtime, storage }, job)
 ## Swapping in 1.4
 
 Implement `AuditSink` on top of 1.4's tables and pass it to `createAiRuntime`. No
-migrations live here.
+migrations live here. The in-memory stub throws when `NODE_ENV` is `production`,
+so it cannot silently drop records before then.
 
 ## Configuration
 
