@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Actor, CitedSource } from '../../audit'
 import type { ContentPart } from '../../model'
-import { resumeParsePromptV1 } from '../../prompts/resume-parse/v1'
+import { resumeParsePromptV2 } from '../../prompts/resume-parse/v2'
 import { runFeature, type AiRuntime, type FeatureDefinition } from '../../run-feature'
 import { resumePrefillSchema, type ResumePrefill, type ResumeSourceKind } from './schema'
 
@@ -54,7 +54,7 @@ const PDF_TAIL_BYTES = 1024
 
 export const resumeParseFeature: FeatureDefinition<ResumePrefill> = {
   name: 'resume-parse',
-  prompt: resumeParsePromptV1,
+  prompt: resumeParsePromptV2,
   schema: resumePrefillSchema,
   // A résumé is personal data and its retention is not decided yet, so only
   // metadata (model, prompt version, tokens, call id) goes to the trace tool.
@@ -188,6 +188,11 @@ function citeSources(
 
   if (used.has('github') && !github) {
     throw new Error('The model cited GitHub, but no GitHub profile was provided.')
+  }
+  // LinkedIn import comes in NXGP-26 (2.1). Until something supplies LinkedIn
+  // material, a LinkedIn citation cannot be backed by a record.
+  if (used.has('linkedin')) {
+    throw new Error('The model cited LinkedIn, but no LinkedIn profile was provided.')
   }
   const sources: CitedSource[] = []
   if (used.has('resume_upload')) sources.push({ kind: 'resume_upload', ref: resumePath })

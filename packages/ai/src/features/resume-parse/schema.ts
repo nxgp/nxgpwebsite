@@ -1,7 +1,11 @@
 import { z } from 'zod'
 
-/** The only places résumé parsing may read from. LinkedIn is deliberately absent. */
-export const RESUME_SOURCE_KINDS = ['resume_upload', 'github'] as const
+/**
+ * The places résumé parsing may read from. `linkedin` is reserved for the LinkedIn
+ * import planned in NXGP-26 (2.1). Nothing supplies LinkedIn material yet, so
+ * parse-resume rejects any answer that cites it.
+ */
+export const RESUME_SOURCE_KINDS = ['resume_upload', 'github', 'linkedin'] as const
 export type ResumeSourceKind = (typeof RESUME_SOURCE_KINDS)[number]
 
 const source = z.enum(RESUME_SOURCE_KINDS)
