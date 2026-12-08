@@ -92,6 +92,19 @@ starting with a letter, and anything else is rejected. `featureKey()` turns it i
 the key used for both the cap lookup and the counter, so `resume-parse` and
 `RESUME_PARSE` are the same feature.
 
+**The call that crosses the cap is allowed.** The check only asks whether the
+feature is already at or over its cap, and a call's tokens are known only after it
+finishes. So a call that starts under the cap always runs to the end, even if it
+takes spend past the cap; only the calls after it are blocked. Spend can end above
+the cap by up to one call's tokens (more with calls in parallel, see Instances).
+
+**Startup log.** `createAiRuntime` logs the caps in force once, for example
+`[nxgp/ai] AI budgets: default 1000000 tokens/day, RESUME_PARSE 500000 tokens/day`,
+and warns about any `AI_BUDGET_*` variable it does not recognise (for example one
+missing `_PER_DAY`). A misspelled feature name shows up in that line under its
+misspelled key. Check the log after changing caps: a cap the runtime did not pick
+up means that feature has no cap.
+
 **Which tokens count.** Successful calls, calls whose answer fails validation, and
 failed calls whose error carries usage (`NoObjectGeneratedError` does) are counted,
 and the usage is written to the failed call's log record. A call that **times out**

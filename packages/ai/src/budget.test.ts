@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { createConsoleAlertSink, createInMemoryAlertSink, loadAlertConfig } from './alerts'
 import { createInMemoryAuditSink } from './audit'
-import { BudgetExceededError, createBudgetGuard, featureKey, loadBudgetConfig } from './budget'
+import {
+  BudgetExceededError,
+  createBudgetGuard,
+  describeBudgetConfig,
+  featureKey,
+  loadBudgetConfig,
+  unrecognizedBudgetVars,
+} from './budget'
 import { AiTimeoutError, runFeature, type AiRuntime, type FeatureDefinition } from './run-feature'
 import { createAiRuntime } from './runtime'
 import { fakeModelClient } from './test/fakes'
@@ -344,5 +351,83 @@ describe('createAiRuntime', () => {
       usedTokens: 300,
       capTokens: 300,
     })
+  })
+})
+
+describe('startup log of the budget caps', () => {
+  const build = (env: Record<string, string | undefined>) => {
+    const lines = { info: [] as string[], warn: [] as string[] }
+    createAiRuntime({
+      audit: createInMemoryAuditSink(),
+      modelClient: fakeModelClient({ answer: 'hi' }),
+      alertSink: createInMemoryAlertSink(),
+      env,
+      logger: {
+        info: (message) => lines.info.push(message),
+        warn: (message) => lines.warn.push(message),
+      },
+    })
+    return lines
+  }
+
+  it('logs the default and per-feature caps once, when the runtime is built', () => {
+    const lines = build({
+      AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '1000',
+      AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY: '500',
+    })
+    expect(lines.info).toEqual([
+      '[nxgp/ai] AI budgets: default 1000 tokens/day, RESUME_PARSE 500 tokens/day',
+    ])
+    expect(lines.warn).toEqual([])
+  })
+
+  it('says plainly when no cap is set', () => {
+    expect(build({}).info).toEqual([
+      '[nxgp/ai] AI budgets: no caps set, so no feature has a daily token budget',
+    ])
+  })
+
+  it('shows a misspelled feature name under its misspelled key', () => {
+    const lines = build({ AI_BUDGET_RESUME_PARSER_TOKENS_PER_DAY: '500' })
+    expect(lines.info[0]).toContain('RESUME_PARSER 500 tokens/day')
+    expect(lines.info[0]).toContain('default none')
+  })
+
+  it('warns about an AI_BUDGET_ variable it does not recognise instead of ignoring it silently', () => {
+    const lines = build({
+      AI_BUDGET_RESUME_PARSE_TOKENS: '500',
+      AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '1000',
+    })
+    expect(lines.warn).toHaveLength(1)
+    expect(lines.warn[0]).toContain('AI_BUDGET_RESUME_PARSE_TOKENS is not a budget variable')
+  })
+
+  it('logs no secrets: only budget variable names and numbers', () => {
+    const lines = build({
+      AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '1000',
+      AI_GATEWAY_API_KEY: 'gw-secret-key',
+      AI_ALERT_SLACK_WEBHOOK_URL: 'https://hooks.example.com/services/super-secret-token',
+    })
+    const output = [...lines.info, ...lines.warn].join(' ')
+    expect(output).not.toContain('gw-secret-key')
+    expect(output).not.toContain('super-secret-token')
+  })
+
+  it('lists unrecognised budget variables in a stable order', () => {
+    expect(
+      unrecognizedBudgetVars({
+        AI_BUDGET_Z_TOKENS: '1',
+        AI_BUDGET_A_TOKENS: '1',
+        AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '1',
+        AI_BUDGET_OK_TOKENS_PER_DAY: '1',
+        OTHER: '1',
+      }),
+    ).toEqual(['AI_BUDGET_A_TOKENS', 'AI_BUDGET_Z_TOKENS'])
+  })
+
+  it('describes a config with only feature caps', () => {
+    expect(
+      describeBudgetConfig({ defaultCapTokens: undefined, featureCapTokens: { B: 2, A: 1 } }),
+    ).toBe('default none, A 1 tokens/day, B 2 tokens/day')
   })
 })

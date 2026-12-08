@@ -68,6 +68,35 @@ export function loadBudgetConfig(
   return { defaultCapTokens: parseCap(DEFAULT_VAR, env[DEFAULT_VAR]), featureCapTokens }
 }
 
+/**
+ * Variables that start with `AI_BUDGET_` but are not a budget variable this layer
+ * reads, for example one missing `_PER_DAY` or written in lower case. Without a
+ * warning they would be ignored silently and leave the feature with no cap.
+ */
+export function unrecognizedBudgetVars(
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  return Object.keys(env)
+    .filter((name) => name.startsWith('AI_BUDGET_') && !FEATURE_VAR.test(name))
+    .sort()
+}
+
+/**
+ * The caps in force, in one line for the startup log: feature keys and numbers
+ * only. A misspelled feature name shows up here under its misspelled key.
+ */
+export function describeBudgetConfig(config: BudgetConfig): string {
+  const features = Object.entries(config.featureCapTokens).sort(([a], [b]) => a.localeCompare(b))
+  if (config.defaultCapTokens === undefined && features.length === 0) {
+    return 'no caps set, so no feature has a daily token budget'
+  }
+  const fallback =
+    config.defaultCapTokens === undefined ? 'none' : `${config.defaultCapTokens} tokens/day`
+  return [`default ${fallback}`, ...features.map(([key, cap]) => `${key} ${cap} tokens/day`)].join(
+    ', ',
+  )
+}
+
 export class BudgetExceededError extends Error {
   constructor(
     readonly feature: string,

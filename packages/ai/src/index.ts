@@ -44,12 +44,14 @@ export {
 export {
   BudgetExceededError,
   createBudgetGuard,
+  describeBudgetConfig,
   featureKey,
   loadBudgetConfig,
+  unrecognizedBudgetVars,
   type BudgetConfig,
   type BudgetGuard,
 } from './budget'
-export { createAiRuntime } from './runtime'
+export { createAiRuntime, type RuntimeLogger } from './runtime'
 export {
   createLangfuseSpanProcessor,
   registerTracing,
