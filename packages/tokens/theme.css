@@ -1,0 +1,197 @@
+/* ============================================================
+   @nxgp/tokens — shared Tailwind v4 theme for apps/web and apps/exchange.
+   Section A: the marketing site's tokens, moved here unchanged. Never
+   rename a token; add an alias instead.
+   Section B: Exchange additions (see spec §17 and the screen 22 UI kit).
+   ============================================================ */
+
+/* ---------------- Section A: site tokens ---------------- */
+
+@theme {
+  /* ---- color ---- */
+  --color-bg: #fdfdfc; /* Soft White canvas */
+  --color-surface: #ffffff; /* cards */
+  --color-ink: #1a1a17; /* Ink Black — default text (Webflow --color--text--default) */
+  --color-ink-soft: #565963;
+  --color-ink-faint: #6b6e78; /* 5:1 on white (AA for small labels) */
+  --color-line: #e8e6df; /* warm-ivory hairline */
+  --color-navy: #060b33; /* Midnight Navy — dark surfaces, logotype */
+  --color-peri: #8080ff; /* Periwinkle Blue — secondary accent */
+  --color-accent: #0000f4; /* Electric Blue — interactive accent */
+  --color-accent-deep: #0000c9; /* AA on light */
+  --color-accent-wash: #ececfe;
+
+  /* v2 editorial palette (Figma "NxGP v2 Design") */
+  --color-cloud: #f9fafb; /* light alt section */
+  --color-hairline: #d1d5db; /* light borders */
+  --color-slate: #76736c; /* Slate Grey — body copy on light */
+  --color-grey: #5c6068; /* color/grey/38 — inactive step labels */
+  --color-mist: #a3a8cc; /* muted copy on navy */
+  --color-haze: #c3c7e0; /* hero lead on navy */
+  --color-rail: #000000; /* work rail surface */
+  /* aurora pastels (blurred, low-opacity, drifting) */
+  --color-au-peri: #c3c6ff;
+  --color-au-mint: #a9aeff; /* light periwinkle — also the accent on dark */
+  --color-au-peach: #eae6dc; /* warm ivory */
+  --color-au-lilac: #dcd6ff;
+
+  /* ---- type ---- */
+  --font-sans: 'Poppins', 'Poppins Fallback', Arial, sans-serif;
+  --font-display: 'Poppins', 'Poppins Fallback', Arial, sans-serif;
+  --font-heading: 'Poppins', 'Poppins Fallback', Arial, sans-serif;
+  --font-logo: 'Poppins', 'Poppins Fallback', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'Roboto Mono', Menlo, monospace;
+
+  /* numeric weight utilities (font-500 … font-800) */
+  --font-weight-500: 500;
+  --font-weight-600: 600;
+  --font-weight-700: 700;
+  --font-weight-800: 800;
+
+  /* ---- radius ---- */
+  --radius-card: 26px;
+  --radius-inner: 18px;
+  --radius-pill: 999px;
+
+  /* ---- shadow (Mercury's signature soft layered depth) ---- */
+  --shadow-sm: 0 1px 2px rgba(20, 22, 30, 0.04), 0 2px 6px rgba(20, 22, 30, 0.04);
+  --shadow-soft: 0 2px 4px rgba(20, 22, 30, 0.04),
+    0 14px 40px rgba(20, 22, 30, 0.07);
+  --shadow-lg: 0 6px 16px rgba(20, 22, 30, 0.06),
+    0 30px 70px rgba(20, 22, 30, 0.1);
+  /* floating device hardware on the portfolio stage */
+  --shadow-device: 0 2px 6px rgba(6, 11, 51, 0.18),
+    0 24px 48px rgba(6, 11, 51, 0.22);
+
+  /* ---- motion ---- */
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-reveal: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ---- section rhythm ---- */
+  --space-section: clamp(52px, 6.5vw, 88px);
+}
+
+:root {
+  /* Webflow tokens: a 1280px container with 48px gutters (20px on small
+     phones), 112px section rhythm (56px), and a type scale that steps down
+     at 991px and 479px. */
+  --gutter: 48px;
+  --shell: min(1184px, calc(100vw - 2 * var(--gutter)));
+  --shell-wide: var(--shell);
+  --section-y: 112px;
+  --fs-display: 64px;
+  --fs-h2: 48px;
+  --fs-h6: 28px;
+  --fs-large: 20px;
+  --nav-h: 78px;
+  --chamfer: 26px;
+  color-scheme: light;
+}
+@media (max-width: 991px) {
+  :root {
+    --fs-display: 48px;
+    --fs-h2: 38px;
+    --fs-h6: 24px;
+    --fs-large: 18px;
+  }
+}
+@media (max-width: 479px) {
+  :root {
+    --gutter: 20px;
+    --section-y: 56px;
+    --fs-display: 36px;
+    --fs-h2: 30px;
+    --fs-h6: 22px;
+  }
+}
+
+/* ---------------- Section B: Exchange additions ---------------- */
+
+@theme {
+  /* aliases of site tokens under the Exchange names */
+  --color-wash: var(--color-accent-wash);
+  --color-muted: var(--color-ink-faint);
+  --color-ops: var(--color-rail);
+
+  /* status pairs (text on fill); always shown with a word */
+  --color-status-ok: #17733a;
+  --color-status-ok-fill: #e7f8ec;
+  --color-status-warn: #8f4f0e;
+  --color-status-warn-fill: #fff3e4;
+  --color-status-danger: #b3261e;
+  --color-status-danger-fill: #fdecea;
+  --color-status-info: #0000f4;
+  --color-status-info-fill: #ececfe;
+  --color-status-neutral: #565963;
+  --color-status-neutral-fill: #f3f4f6;
+
+  /* app type scale */
+  --text-app-display: 52px;
+  --text-app-display--font-weight: 500;
+  --text-app-display--letter-spacing: -0.035em;
+  --text-app-h1: 32px;
+  --text-app-h1--font-weight: 500;
+  --text-app-h1--letter-spacing: -0.03em;
+  --text-app-h2: 22px;
+  --text-app-h2--font-weight: 500;
+  --text-app-h2--letter-spacing: -0.02em;
+  --text-app-h3: 17px;
+  --text-app-h3--font-weight: 500;
+  --text-app-h3--letter-spacing: 0;
+  --text-app-body: 15px;
+  --text-app-body--font-weight: 400;
+  --text-app-small: 13.5px;
+  --text-app-small--font-weight: 400;
+  --text-app-caption: 12px;
+  --text-app-caption--font-weight: 400;
+  --text-app-label: 11px;
+  --text-app-label--font-weight: 400;
+  --text-app-label--letter-spacing: 0.12em;
+
+  /* space scale */
+  --spacing-sp-4: 4px;
+  --spacing-sp-8: 8px;
+  --spacing-sp-12: 12px;
+  --spacing-sp-16: 16px;
+  --spacing-sp-24: 24px;
+  --spacing-sp-32: 32px;
+  --spacing-sp-48: 48px;
+
+  /* shape */
+  --radius-square: 0px;
+  --chamfer-app: 22px;
+  --line-width: 1px;
+  --focus-ring-width: 2px;
+  --focus-ring-color: var(--color-accent);
+  --spacing-touch: 44px;
+}
+
+/* one-corner (top-right) chamfer for the app */
+@utility chamfer-tr {
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--chamfer-app)) 0,
+    100% var(--chamfer-app),
+    100% 100%,
+    0 100%
+  );
+}
+
+@utility label-app {
+  font-family: var(--font-mono);
+  font-size: var(--text-app-label);
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+@utility border-hair {
+  border: var(--line-width) solid var(--color-line);
+}
+
+@utility focus-ring {
+  &:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: 2px;
+  }
+}

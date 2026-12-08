@@ -11,7 +11,7 @@ import {
   fakeStorage,
   textFile,
 } from '../../test/fakes'
-import { MAX_RESUME_BYTES, parseResumeJob } from './parse-resume'
+import { MAX_RESUME_BYTES, parseResumeJob, resumeParseFeature } from './parse-resume'
 import { resumePrefillSchema } from './schema'
 
 const actor: Actor = { type: 'system', id: 'job:resume-parse' }
@@ -38,7 +38,7 @@ describe('parseResumeJob', () => {
     expect(audit.aiCalls[0]).toMatchObject({
       id: result.callId,
       feature: 'resume-parse',
-      promptVersion: 'v1',
+      promptVersion: 'v2',
       status: 'ok',
       sources: [{ kind: 'resume_upload', ref: job.resumePath }],
     })
@@ -47,7 +47,7 @@ describe('parseResumeJob', () => {
       actor,
       action: 'ai.resume_parse.prefill_suggested',
       subject: { type: 'application', id: 'app_01TEST' },
-      metadata: { aiCallId: result.callId, promptVersion: 'v1' },
+      metadata: { aiCallId: result.callId, promptVersion: 'v2' },
     })
   })
 
@@ -134,10 +134,31 @@ describe('parseResumeJob', () => {
     expect(audit.auditEntries).toHaveLength(0)
   })
 
-  it('rejects a LinkedIn source, which is not allowed', async () => {
+  it('accepts linkedin as a source kind, reserved for the LinkedIn import (NXGP-26)', () => {
     const prefill = {
       ...FAKE_PREFILL,
       headline: { value: 'Senior Software Engineer', source: 'linkedin' },
+    }
+    expect(resumePrefillSchema.safeParse(prefill).success).toBe(true)
+  })
+
+  it('rejects an answer that cites LinkedIn while no LinkedIn profile is provided', async () => {
+    const prefill = {
+      ...FAKE_PREFILL,
+      headline: { value: 'Senior Software Engineer', source: 'linkedin' },
+    }
+    const { audit, deps } = setup(prefill)
+
+    await expect(parseResumeJob(deps, job)).rejects.toThrow(/no LinkedIn profile/)
+
+    expect(audit.aiCalls[0]).toMatchObject({ status: 'error', output: null })
+    expect(audit.auditEntries).toHaveLength(0)
+  })
+
+  it('still rejects a source kind that is not on the list', async () => {
+    const prefill = {
+      ...FAKE_PREFILL,
+      headline: { value: 'Senior Software Engineer', source: 'twitter' },
     }
     const { audit, deps } = setup(prefill)
 
@@ -146,6 +167,12 @@ describe('parseResumeJob', () => {
     expect(audit.aiCalls[0]).toMatchObject({ status: 'error', output: null })
     expect(audit.aiCalls[0]?.error).toContain('headline')
     expect(audit.auditEntries).toHaveLength(0)
+  })
+
+  it('uses prompt v2, which no longer bans LinkedIn outright', () => {
+    expect(resumeParseFeature.prompt.version).toBe('v2')
+    expect(resumeParseFeature.prompt.system).not.toMatch(/Do not use or extract anything from LinkedIn/)
+    expect(resumeParseFeature.prompt.system).toMatch(/Only use a source whose material was provided/)
   })
 
   it.each([

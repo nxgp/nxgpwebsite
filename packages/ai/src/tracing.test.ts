@@ -71,7 +71,7 @@ describe('résumé parsing through the gateway client', () => {
       expect.objectContaining({
         'langfuse.trace.name': 'resume-parse',
         'langfuse.trace.metadata.feature': 'resume-parse',
-        'langfuse.trace.metadata.promptVersion': 'v1',
+        'langfuse.trace.metadata.promptVersion': 'v2',
         'langfuse.trace.metadata.aiCallId': callId,
         'user.id': 'usr_01TEST',
       }),
