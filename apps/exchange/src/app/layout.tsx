@@ -4,6 +4,7 @@ import { connection } from 'next/server'
 import type { ReactNode } from 'react'
 import { isExchangeEnabled } from '../lib/flags'
 import { ExchangeHeader } from './ExchangeHeader'
+import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Nx Exchange',
