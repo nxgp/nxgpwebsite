@@ -57,3 +57,27 @@ jobs:
       - run: pnpm run build-storybook
         env:
           STORYBOOK_DISABLE_TELEMETRY: 1
+
+  # The Exchange database: build a fresh local Supabase from migrations alone,
+  # then lint, run the security advisors, the pgTAP RLS tests, the type drift
+  # check and the integration tests (apps/exchange/scripts/check-db.mjs).
+  # Local containers only; no secrets.
+  exchange-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/exchange
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Only Postgres, Auth, PostgREST and the API gateway are needed.
+      - run: pnpm exec supabase start --agent no -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,mailpit,postgres-meta,supavisor
+      - run: pnpm run check:db
+      - if: always()
+        run: pnpm exec supabase stop --no-backup --agent no

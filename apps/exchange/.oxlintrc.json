@@ -1,8 +1,25 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc", "nextjs"],
-  "ignorePatterns": [".next/**", "next-env.d.ts"],
+  "ignorePatterns": [".next/**", "next-env.d.ts", "src/server/db/database.types.ts"],
   "rules": {
-    "react/rules-of-hooks": "error"
-  }
+    "react/rules-of-hooks": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": ["@supabase/*"],
+            "message": "Database access lives in src/server/. Call a service in src/server/services instead."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/server/**"],
+      "rules": { "no-restricted-imports": "off" }
+    }
+  ]
 }
