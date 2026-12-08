@@ -1,0 +1,6 @@
+/* Imported by apps that render @nxgp/ui, so Tailwind generates the classes the components use.
+   Paths are relative to this file. */
+@source './';
+@source not './**/*.stories.tsx';
+@source not './**/*.test.tsx';
+@source not './**/*.test.ts';

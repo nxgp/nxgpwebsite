@@ -28,7 +28,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.22.2
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec turbo run lint typecheck test build
@@ -41,3 +41,19 @@ jobs:
         env:
           VITE_EXCHANGE_ENABLED: 'true'
       - run: pnpm --filter nxgp-web run check:exchange -- --expect=on
+
+  storybook:
+    # @nxgp/ui's Storybook must build. Own job so the check job stays as it is.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build-storybook
+        env:
+          STORYBOOK_DISABLE_TELEMETRY: 1

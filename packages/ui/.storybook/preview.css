@@ -1,0 +1,41 @@
+/* Mirrors apps/exchange/src/app/globals.css so stories look like the Exchange. */
+@import 'tailwindcss';
+@import '@nxgp/tokens/theme.css';
+@import '../src/source.css';
+
+/* Poppins 400 and 500, shared with the marketing site. The files are not
+   copied: the URL points at apps/web's copy. */
+@font-face {
+  font-family: 'Poppins';
+  src: url('../../../apps/web/public/fonts/Poppins-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('../../../apps/web/public/fonts/Poppins-Medium.woff2') format('woff2');
+  font-weight: 500 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Metric-matched Arial stand-in, shown until Poppins arrives. */
+@font-face {
+  font-family: 'Poppins Fallback';
+  src: local('Arial'), local('ArialMT');
+  size-adjust: 111.3%;
+  ascent-override: 94.3%;
+  descent-override: 31.4%;
+  line-gap-override: 9%;
+}
+
+@layer base {
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
