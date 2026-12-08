@@ -1,0 +1,55 @@
+{
+  "name": "@nxgp/ui",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": ["**/*.css"],
+  "exports": {
+    "./basic/*": "./src/basic/*/index.ts",
+    "./passport/*": "./src/passport/*/index.ts",
+    "./assistant/*": "./src/assistant/*/index.ts",
+    "./layout/*": "./src/layout/*/index.ts",
+    "./states/*": "./src/states/*/index.ts",
+    "./shells/*": "./src/shells/*/index.ts",
+    "./lib/*": "./src/lib/*.ts",
+    "./source.css": {
+      "style": "./src/source.css",
+      "default": "./src/source.css"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "lint": "oxlint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build"
+  },
+  "dependencies": {
+    "@nxgp/tokens": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "@storybook/react-vite": "11.0.3",
+    "@tailwindcss/vite": "4.3.1",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "^24.13.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "6.0.3",
+    "jsdom": "31.0.1",
+    "oxlint": "^1.69.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "storybook": "11.0.3",
+    "tailwindcss": "4.3.1",
+    "typescript": "~6.0.2",
+    "vite": "8.1.0",
+    "vitest": "5.1.1"
+  }
+}
