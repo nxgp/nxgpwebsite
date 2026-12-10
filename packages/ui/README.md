@@ -59,3 +59,12 @@ panel (it does not fail the build). Keyboard behaviour is tested with
 
 - `PassportRow`: score bar with a pass-line tick and an evidence link. Renders nothing without evidence.
 - `Tracker` and `TrackerStep`: done, current and upcoming onboarding steps, with room for expanded content.
+
+`assistant`:
+
+- `AIDraftLabel`: the label that says what Scout drafted from and who checked it, in an accent or ok tone, or peri on dark panels.
+- `AINote`: anything Scout wrote, as a wash note or a navy-bordered panel, with an optional provenance footer. Renders nothing without a label.
+- `SourceChip`: a source, as a link with `href` and plain text without.
+- `ScoutAnswer`: an answer with its sources as chips, or "Sources: none found". `sources` is required.
+- `ConfirmCard`: confirm before Scout sends, books, publishes or changes a record, in pending, confirmed and cancelled states.
+- `ScoutLauncher`: the "Ask Scout" launcher, light for headers and dark for sidebars. Renders `<a>` with `href`, otherwise a button that opens the Scout dialog.
