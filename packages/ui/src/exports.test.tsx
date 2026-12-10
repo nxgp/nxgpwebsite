@@ -24,14 +24,14 @@ describe('package exports', () => {
     for (const g of groups) expect(pkg.exports[`./${g}/*`]).toBeTypeOf('string')
     expect(pkg.exports['./source.css']).toBeDefined()
   })
-  it('resolves cn and Smoke to existing files', () => {
+  it('resolves cn and Button to existing files', () => {
     expect(existsSync(resolveExport('lib/cn'))).toBe(true)
-    expect(existsSync(resolveExport('basic/Smoke'))).toBe(true)
+    expect(existsSync(resolveExport('basic/Button'))).toBe(true)
   })
-  it('imports cn and Smoke through the resolved paths', async () => {
+  it('imports cn and Button through the resolved paths', async () => {
     const { cn } = await import(/* @vite-ignore */ resolveExport('lib/cn'))
     expect(cn('a', false, 'b')).toBe('a b')
-    const { Smoke } = await import(/* @vite-ignore */ resolveExport('basic/Smoke'))
-    expect(renderToStaticMarkup(<Smoke label="x" />)).toContain('data-testid="smoke"')
+    const { Button } = await import(/* @vite-ignore */ resolveExport('basic/Button'))
+    expect(renderToStaticMarkup(<Button>Save</Button>)).toContain('>Save</button>')
   })
 })

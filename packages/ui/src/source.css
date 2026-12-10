@@ -4,3 +4,4 @@
 @source not './**/*.stories.tsx';
 @source not './**/*.test.tsx';
 @source not './**/*.test.ts';
+@source not './test/**';
