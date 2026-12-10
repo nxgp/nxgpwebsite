@@ -2,7 +2,7 @@
 -- change only your own name.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(19);
 \ir _fixtures.psql
 
 set local role authenticated;
@@ -22,6 +22,14 @@ select results_eq(
 select throws_ok(
   $$ update public.users set name = '  Ana  ' where id = 'usr_0000000000000000000000000A' $$,
   '23514', null, 'Ana cannot set a padded name'
+);
+select throws_ok(
+  $$ update public.users set name = E'\nAna' where id = 'usr_0000000000000000000000000A' $$,
+  '23514', null, 'Ana cannot set a name with a leading newline'
+);
+select throws_ok(
+  $$ update public.users set name = E'Ana\t' where id = 'usr_0000000000000000000000000A' $$,
+  '23514', null, 'Ana cannot set a name with a trailing tab'
 );
 select throws_ok(
   format('update public.users set name = %L where id = %L', repeat(' ', 5000) || 'x', 'usr_0000000000000000000000000A'),

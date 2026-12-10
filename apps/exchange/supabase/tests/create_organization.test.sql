@@ -4,7 +4,7 @@
 -- checks at the end only show refused calls leave no rows.)
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(19);
 \ir _fixtures.psql
 
 set local role authenticated;
@@ -52,6 +52,14 @@ select is(
   (select name from public.create_organization('  Acme  ')),
   'Acme', 'surrounding spaces are trimmed before the name is stored'
 );
+select is(
+  (select name from public.create_organization(E'\tAcme\n')),
+  'Acme', 'surrounding tabs and newlines are trimmed before the name is stored'
+);
+select throws_ok(
+  $$ select public.create_organization(E'\t\n') $$,
+  '23514', null, 'a whitespace-only name (tab and newline) is refused'
+);
 select throws_ok(
   format('select public.create_organization(%L)', repeat('x', 201)),
   '23514', null, 'a name of 201 characters is refused'
@@ -89,7 +97,7 @@ select is(
 );
 select is(
   (select count(*) from public.memberships),
-  6::bigint, 'only the owner memberships of the accepted calls were added'
+  7::bigint, 'only the owner memberships of the accepted calls were added'
 );
 
 select * from finish();
