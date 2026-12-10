@@ -2,7 +2,7 @@
 -- change only your own name.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(17);
 \ir _fixtures.psql
 
 set local role authenticated;
@@ -18,6 +18,18 @@ select results_eq(
   $$ update public.users set name = 'Ana K' where id = 'usr_0000000000000000000000000A' returning name $$,
   $$ values ('Ana K'::text) $$,
   'Ana can change her own name'
+);
+select throws_ok(
+  $$ update public.users set name = '  Ana  ' where id = 'usr_0000000000000000000000000A' $$,
+  '23514', null, 'Ana cannot set a padded name'
+);
+select throws_ok(
+  format('update public.users set name = %L where id = %L', repeat(' ', 5000) || 'x', 'usr_0000000000000000000000000A'),
+  '23514', null, 'Ana cannot set a name padded to thousands of characters'
+);
+select throws_ok(
+  format('update public.users set name = %L where id = %L', repeat('x', 201), 'usr_0000000000000000000000000A'),
+  '23514', null, 'Ana cannot set a name over 200 characters'
 );
 select is_empty(
   $$ update public.users set name = 'Not Ben' where id = 'usr_0000000000000000000000000B' returning id $$,

@@ -4,7 +4,7 @@
 -- checks at the end only show refused calls leave no rows.)
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(17);
 \ir _fixtures.psql
 
 set local role authenticated;
@@ -48,6 +48,18 @@ select throws_ok(
   $$ select public.create_organization('   ') $$,
   '23514', null, 'a blank name is refused'
 );
+select is(
+  (select name from public.create_organization('  Acme  ')),
+  'Acme', 'surrounding spaces are trimmed before the name is stored'
+);
+select throws_ok(
+  format('select public.create_organization(%L)', repeat('x', 201)),
+  '23514', null, 'a name of 201 characters is refused'
+);
+select is(
+  (select length(name) from public.create_organization('  ' || repeat('x', 200) || '  ')),
+  200, 'a 200 character name padded with spaces is trimmed first, then accepted'
+);
 
 set local request.jwt.claims to :'ana';
 select is_empty(
@@ -71,12 +83,13 @@ select throws_ok(
 -- Refused calls left nothing behind.
 reset role;
 select is(
-  (select count(*) from public.organizations where name not in ('Org A', 'Org B', 'Ben Studio Two')),
+  (select count(*) from public.organizations
+   where name not in ('Org A', 'Org B', 'Ben Studio Two', 'Acme') and length(name) <> 200),
   0::bigint, 'refused calls created no organizations'
 );
 select is(
   (select count(*) from public.memberships),
-  4::bigint, 'only the one new owner membership was added'
+  6::bigint, 'only the owner memberships of the accepted calls were added'
 );
 
 select * from finish();

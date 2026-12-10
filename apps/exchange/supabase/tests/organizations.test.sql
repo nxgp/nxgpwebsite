@@ -2,7 +2,7 @@
 -- nobody inserts or deletes directly.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(17);
 \ir _fixtures.psql
 
 -- Ana: owner of Org A
@@ -26,6 +26,18 @@ select results_eq(
   $$ update public.organizations set name = 'Org A Renamed' where id = 'org_0000000000000000000000000A' returning name $$,
   $$ values ('Org A Renamed'::text) $$,
   'Ana, as owner, can rename Org A'
+);
+select throws_ok(
+  $$ update public.organizations set name = '  Padded  ' where id = 'org_0000000000000000000000000A' $$,
+  '23514', null, 'Ana cannot rename Org A to a padded name'
+);
+select throws_ok(
+  format('update public.organizations set name = %L where id = %L', repeat(' ', 5000) || 'x', 'org_0000000000000000000000000A'),
+  '23514', null, 'Ana cannot rename Org A to a name padded to thousands of characters'
+);
+select throws_ok(
+  format('update public.organizations set name = %L where id = %L', repeat('x', 201), 'org_0000000000000000000000000A'),
+  '23514', null, 'Ana cannot rename Org A to a name over 200 characters'
 );
 select throws_ok(
   $$ update public.organizations set kind = 'nxgp' where id = 'org_0000000000000000000000000A' $$,

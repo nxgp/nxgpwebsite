@@ -21,7 +21,7 @@ create table public.users (
     check (id ~ '^usr_[0-9A-HJKMNP-TV-Z]{26}$'),
   auth_user_id uuid unique references auth.users (id) on delete set null,
   email text not null check (email ~ '^[^@[:space:]]+@[^@[:space:]]+$'),
-  name text check (name is null or length(btrim(name)) between 1 and 200),
+  name text check (name is null or (name = btrim(name) and length(name) between 1 and 200)),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -31,7 +31,7 @@ create table public.organizations (
   id text primary key default app.new_id('org')
     check (id ~ '^org_[0-9A-HJKMNP-TV-Z]{26}$'),
   kind public.org_kind not null,
-  name text not null check (length(btrim(name)) between 1 and 200),
+  name text not null check (name = btrim(name) and length(name) between 1 and 200),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -180,8 +180,9 @@ begin
     raise exception 'only buyer organizations can be created' using errcode = '42501';
   end if;
 
+  -- Store the name trimmed: the table's check rejects padded names.
   insert into public.organizations (name, kind)
-  values (p_name, p_kind)
+  values (btrim(p_name), p_kind)
   returning * into v_org;
 
   insert into public.memberships (org_id, user_id, role)
