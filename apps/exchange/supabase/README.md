@@ -60,11 +60,13 @@ its `search_path`. The rest is for review and the per-table tests.
 7. Add a pgTAP test proving one organization can't read or change another's
    rows.
 
-Functions created later get no `execute` for `anon`, `authenticated` or
-`service_role`. The first migration runs `alter default privileges for role
-postgres revoke execute on functions from public`, and that applies in every
-schema. This includes functions from extensions that later migrations install
-(for example Supabase Queues/pgmq or pg_cron). Grant `execute` explicitly in
+Functions that postgres creates later get no `execute` for `anon` or
+`authenticated`, in any schema. The first migration revokes it in `public`, and
+runs `alter default privileges for role postgres revoke execute on functions
+from public` for every other schema. `service_role` keeps `execute` on new
+functions in `public` only. In any other schema, including those of extensions
+that later migrations install (for example Supabase Queues/pgmq or pg_cron), a
+new function is callable by nobody but its owner. Grant `execute` explicitly in
 the migration that needs it.
 
 ## Application code
