@@ -18,8 +18,10 @@ create type public.membership_role as enum ('owner', 'approver', 'member', 'fina
 -- null if the Auth account is deleted, so audit references keep pointing here.
 -- Whoever creates users rows (NXGP-21) must strip leading and trailing
 -- whitespace from the name, cap it at 200 characters, strip again (a cut can
--- leave a space at the end), and store null if the result is empty. Then the
--- check below never rejects a sign-up.
+-- leave a space at the end), and store null if the result is empty. Whitespace
+-- means Postgres [[:space:]], as create_organization uses. The 200 counts
+-- characters (Postgres length()), not bytes or UTF-16 units. Then the check
+-- below never rejects a sign-up.
 create table public.users (
   id text primary key default app.new_id('usr')
     check (id ~ '^usr_[0-9A-HJKMNP-TV-Z]{26}$'),
