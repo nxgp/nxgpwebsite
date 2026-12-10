@@ -60,17 +60,27 @@ its `search_path`. The rest is for review and the per-table tests.
 7. Add a pgTAP test proving one organization can't read or change another's
    rows.
 
-Functions we create in migrations get no `execute` for `anon` or
-`authenticated`, in `public` or `app`, unless a migration grants it.
-`service_role` can execute new functions in `public` but not in `app`.
+Migrations run as `postgres`, which is not a superuser. Functions our
+migrations create get no `execute` for `anon` or `authenticated`, in `public`
+or `app`, unless a migration grants it. `service_role` can execute new
+functions in `public` but not in `app`.
 
-Extension functions are different. With `pgmq` and `pg_cron` installed on the
-local stack, both `pgmq.drop_queue` overloads and five of the seven `cron`
-functions (such as `cron.schedule`) keep `execute` for `public`, so `anon` and
-`authenticated` hold it. What stops them calling these functions is that they
-have no `usage` on the `pgmq` and `cron` schemas. So before a migration grants
-`usage` on an extension schema, it must revoke `execute` from `public` on that
-schema's functions, then grant back only what is needed.
+Extension functions can keep `execute` for `public`. With `pgmq` and `pg_cron`
+installed locally, both `pgmq.drop_queue` overloads and five of the seven
+`cron` functions can be executed by `anon` and `authenticated`. Today they
+can't reach them, because those roles have no `usage` on the `pgmq` and `cron`
+schemas.
+
+- Before a migration grants `usage` on an extension schema whose functions
+  `postgres` owns (such as `pgmq`), it must revoke `execute` from `public` on
+  that schema's functions, then grant back only what is needed.
+- After any such revoke, check with `has_function_privilege` that `anon` and
+  `authenticated` really lost it. `revoke` reports success even when it
+  removes nothing.
+- `postgres` doesn't own every extension schema. It can't remove the `public`
+  grant on `cron`, which `supabase_admin` owns, so `anon` and `authenticated`
+  must never get `usage` on `cron`.
+  `tests/rls_coverage.test.sql` checks this for `cron` and `pgmq`.
 
 ## Application code
 

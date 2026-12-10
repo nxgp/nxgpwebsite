@@ -18,8 +18,9 @@ alter default privileges for role postgres in schema public revoke all on sequen
 alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated;
 -- Postgres grants EXECUTE on every new function to PUBLIC through a global
 -- default that a per-schema revoke can't remove, so revoke it globally too.
--- This covers every function postgres creates in any schema, including those
--- from extensions it installs later: grant execute on them explicitly.
+-- This covers functions our migrations create directly: grant execute on them
+-- explicitly. It does not cover functions that extensions install; see the
+-- function-permissions notes in supabase/README.md.
 alter default privileges for role postgres revoke execute on functions from public;
 
 -- A 26-character ULID in Crockford base32: a 48-bit millisecond timestamp

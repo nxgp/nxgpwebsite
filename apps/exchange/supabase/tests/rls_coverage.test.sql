@@ -2,7 +2,7 @@
 -- table without RLS, or anything granted to anon, fails CI.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(5);
+select plan(7);
 
 select is_empty(
   $$ select c.relname from pg_class c
@@ -42,6 +42,27 @@ select ok(
   not has_schema_privilege('anon', 'app', 'USAGE'),
   'anon has no usage on the app schema'
 );
+
+-- The extension schemas below can leave `execute` on their functions granted to
+-- public (see supabase/README.md), so anon and authenticated must never get
+-- usage on them. A schema that isn't installed is skipped, not failed.
+select case
+  when to_regnamespace('cron') is null then skip('cron schema not installed', 1)
+  else ok(
+    not has_schema_privilege('anon', 'cron', 'USAGE')
+    and not has_schema_privilege('authenticated', 'cron', 'USAGE'),
+    'anon and authenticated have no usage on the cron schema'
+  )
+end;
+
+select case
+  when to_regnamespace('pgmq') is null then skip('pgmq schema not installed', 1)
+  else ok(
+    not has_schema_privilege('anon', 'pgmq', 'USAGE')
+    and not has_schema_privilege('authenticated', 'pgmq', 'USAGE'),
+    'anon and authenticated have no usage on the pgmq schema'
+  )
+end;
 
 select * from finish();
 rollback;
