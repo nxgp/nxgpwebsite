@@ -65,22 +65,25 @@ migrations create get no `execute` for `anon` or `authenticated`, in `public`
 or `app`, unless a migration grants it. `service_role` can execute new
 functions in `public` but not in `app`.
 
-Extension functions can keep `execute` for `public`. With `pgmq` and `pg_cron`
-installed locally, both `pgmq.drop_queue` overloads and five of the seven
-`cron` functions can be executed by `anon` and `authenticated`. Today they
-can't reach them, because those roles have no `usage` on the `pgmq` and `cron`
-schemas.
+Extension functions can keep `execute` for `public`. When `pgmq` and `pg_cron`
+are installed on the local stack (no migration installs them yet), `anon` and
+`authenticated` hold `execute` on both `pgmq.drop_queue` overloads and on five
+of the seven `cron` functions. They can't call them only because they have no
+`usage` on the `pgmq` and `cron` schemas.
 
 - Before a migration grants `usage` on an extension schema whose functions
-  `postgres` owns (such as `pgmq`), it must revoke `execute` from `public` on
-  that schema's functions, then grant back only what is needed.
-- After any such revoke, check with `has_function_privilege` that `anon` and
-  `authenticated` really lost it. `revoke` reports success even when it
-  removes nothing.
+  `postgres` owns (such as `pgmq`), it must revoke `execute` from `public`,
+  `anon` and `authenticated` on that schema's functions, then grant back only
+  what is needed.
+- After any such revoke, and after any `alter extension ... update`, check
+  with `has_function_privilege` that `anon` and `authenticated` really lost
+  it. `revoke` reports success even when it removes nothing.
 - `postgres` doesn't own every extension schema. It can't remove the `public`
-  grant on `cron`, which `supabase_admin` owns, so `anon` and `authenticated`
-  must never get `usage` on `cron`.
-  `tests/rls_coverage.test.sql` checks this for `cron` and `pgmq`.
+  `execute` grant on the `cron` functions, which `supabase_admin` owns and
+  granted, so `anon` and `authenticated` must never get `usage` on `cron`.
+- `tests/rls_coverage.test.sql` fails if `anon` or `authenticated` has `usage`
+  on `cron` or `pgmq`. A migration that grants `usage` on `pgmq` must change
+  that test.
 
 ## Application code
 
