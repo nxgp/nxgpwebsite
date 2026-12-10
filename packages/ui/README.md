@@ -53,3 +53,9 @@ panel (it does not fail the build). Keyboard behaviour is tested with
 - `StatusPill`: ok, warn, info, neutral and danger, always with a word.
 - `Chip`: default, verified skill and Scout-set filter (editable and removable).
 - `Avatar`: square initials in 32, 40 and 48 px.
+- `Field`: label above, help or error below, as an input or a textarea.
+
+`passport`:
+
+- `PassportRow`: score bar with a pass-line tick and an evidence link. Renders nothing without evidence.
+- `Tracker` and `TrackerStep`: done, current and upcoming onboarding steps, with room for expanded content.
