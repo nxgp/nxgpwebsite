@@ -68,3 +68,13 @@ panel (it does not fail the build). Keyboard behaviour is tested with
 - `ScoutAnswer`: an answer with its sources as chips, or "Sources: none found". `sources` is required.
 - `ConfirmCard`: confirm before Scout sends, books, publishes or changes a record, in pending, confirmed and cancelled states.
 - `ScoutLauncher`: the "Ask Scout" launcher, light for headers and dark for sidebars. Renders `<a>` with `href`, otherwise a button that opens the Scout dialog.
+
+`states`:
+
+- `EmptyState`: a title, one sentence and one or two actions, for a list or page with nothing in it yet.
+- `ErrorState`: what went wrong and the next step, in default, emphasis (navy border) and warn tones, with an optional alert role.
+- `Skeleton`: grey placeholders for a list or profile that is loading, announced as "Loading {label}".
+- `ScoutWorking`: Scout's steps (done, in progress, next) with a Stop button.
+- `DraftingStatus`: the message shown while Scout drafts, with a progress bar only when given a real value.
+- `ScoutUnavailable`: Scout can't be reached; says so, says the rest of the page works, and offers a retry.
+- `Notice`: a visibility notice in warn or info, with an optional action under it.
