@@ -152,6 +152,15 @@ pnpm --filter @nxgp/ai test
 The model and Langfuse are mocked. `src/live.test.ts` calls the real services and
 is skipped unless the Gateway and Langfuse keys are set.
 
+**Running the live test.** Put the keys in `packages/ai/.env.local` (git ignores it;
+copy the names from `.env.example`). `vitest.config.ts` loads that file, so
+`pnpm --filter @nxgp/ai test live` or `pnpm test` from the root picks the keys up.
+A variable already set in your shell wins over the file. Save the file as UTF-8
+without a BOM (the VS Code default; PowerShell's `>` and `Out-File` add a BOM, which
+hides the first variable). A blank value counts as unset, so the test skips. Then look in Langfuse for
+a trace named `resume-parse`. Turbo watches `.env.local`, so adding or changing the
+keys re-runs the test instead of replaying a cached skipped result.
+
 Turbo runs tasks in strict env mode, so `pnpm test` from the repo root passes the
 tests only the variables listed in `packages/ai/turbo.json` (plus system ones such
 as `PATH`). Add a new variable there when the tests need it.
