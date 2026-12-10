@@ -16,6 +16,10 @@ create type public.membership_role as enum ('owner', 'approver', 'member', 'fina
 -- An Exchange user. auth_user_id links the Supabase Auth account; it is null
 -- until the account is linked (NXGP-21 owns sign-up and linking) and is set to
 -- null if the Auth account is deleted, so audit references keep pointing here.
+-- Whoever creates users rows (NXGP-21) must strip leading and trailing
+-- whitespace from the name, cap it at 200 characters, strip again (a cut can
+-- leave a space at the end), and store null if the result is empty. Then the
+-- check below never rejects a sign-up.
 create table public.users (
   id text primary key default app.new_id('usr')
     check (id ~ '^usr_[0-9A-HJKMNP-TV-Z]{26}$'),
