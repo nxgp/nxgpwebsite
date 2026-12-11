@@ -32,7 +32,26 @@ export {
   type FeatureResult,
   type Prompt,
 } from './run-feature'
-export { createAiRuntime } from './runtime'
+export {
+  createConsoleAlertSink,
+  createInMemoryAlertSink,
+  loadAlertConfig,
+  type Alert,
+  type AlertConfig,
+  type AlertSink,
+  type InMemoryAlertSink,
+} from './alerts'
+export {
+  BudgetExceededError,
+  createBudgetGuard,
+  describeBudgetConfig,
+  featureKey,
+  loadBudgetConfig,
+  unrecognizedBudgetVars,
+  type BudgetConfig,
+  type BudgetGuard,
+} from './budget'
+export { createAiRuntime, type RuntimeLogger } from './runtime'
 export {
   createLangfuseSpanProcessor,
   registerTracing,

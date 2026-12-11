@@ -57,6 +57,92 @@ so it cannot silently drop records before then.
 Environment variables only; see `.env.example`. Without Langfuse keys, calls still
 run and are logged but nothing is traced.
 
+## Budgets and alerts
+
+Each feature has a daily token cap (UTC day), checked in `runFeature` before every
+call. Over the cap, calls are blocked with `BudgetExceededError` (and logged as failed
+calls), and an alert goes to the `AlertSink` once per feature per day, not once per
+blocked call. Caps come from env vars only (see `.env.example`):
+
+| Variable | Meaning |
+|---|---|
+| `AI_BUDGET_DEFAULT_TOKENS_PER_DAY` | Cap for every feature without its own. Unset: no cap |
+| `AI_BUDGET_<FEATURE>_TOKENS_PER_DAY` | Cap for one feature, e.g. `AI_BUDGET_RESUME_PARSE_TOKENS_PER_DAY` |
+| `AI_ALERT_EMAIL_RECIPIENTS` | Comma-separated emails for alerts |
+| `AI_ALERT_SLACK_WEBHOOK_URL` | Slack incoming webhook (secret) |
+
+The values in `.env.example` are placeholders.
+
+**Why in our code.** The AI Gateway cannot see our feature names, so per-feature
+budgets are enforced here. Spec §13 puts budgets at the Gateway; a Gateway budget
+is to be set as a backstop on top of these caps. **It is not configured yet.**
+
+**Gateway backstop (to do, needs dashboard access).** Per the Vercel docs, Gateway
+budgets exist per team, project, API key or user, are in money (not tokens), and
+reject requests with HTTP 402 once spend reaches the limit. They are soft caps: the
+request that crosses the limit still completes. Because the Gateway never sees
+feature names, a per-feature backstop means one Gateway API key per feature, each
+with its own budget (`vercel ai-gateway budgets set api-key <key> --amount <n>
+--refresh-period daily`, or the dashboard), with that key supplied to the feature as
+`AI_GATEWAY_API_KEY`. Nothing in this repo sets a budget; someone with access to the
+team's Vercel AI Gateway settings must do it.
+
+**Feature names.** A feature name is letters and digits joined by single `-` or `_`,
+starting with a letter, and anything else is rejected. `featureKey()` turns it into
+the key used for both the cap lookup and the counter, so `resume-parse` and
+`RESUME_PARSE` are the same feature.
+
+**The call that crosses the cap is allowed.** The check only asks whether the
+feature is already at or over its cap, and a call's tokens are known only after it
+finishes. So a call that starts under the cap always runs to the end, even if it
+takes spend past the cap; only the calls after it are blocked. Spend can end above
+the cap by up to one call's tokens (more with calls in parallel, see Instances).
+
+**Startup log.** `createAiRuntime` logs the caps in force once, for example
+`[nxgp/ai] AI budgets: default 1000000 tokens/day, RESUME_PARSE 500000 tokens/day`,
+and warns about any `AI_BUDGET_*` variable it does not recognise (for example one
+missing `_PER_DAY`). A misspelled feature name shows up in that line under its
+misspelled key. Check the log after changing caps: a cap the runtime did not pick
+up means that feature has no cap.
+
+**Which tokens count.** Successful calls, calls whose answer fails validation, and
+failed calls whose error carries usage (`NoObjectGeneratedError` does) are counted,
+and the usage is written to the failed call's log record. A call that **times out**
+has no usage, so its tokens are **not** counted, even if the provider bills them.
+
+**Singleton.** Call `createAiRuntime` once per process and keep it at module level.
+Each runtime has its own in-memory counter, so a runtime built per request starts at
+zero every time and the cap does not hold.
+
+**Instances.** The counter is in process memory: a restart resets it, and it is not
+shared across Vercel instances, so it does not enforce the cap across instances. A
+shared counter is a follow-up. Checking happens before the call and spend is
+recorded after it, so calls already in flight are all allowed. A burst of parallel
+calls can exceed the cap by roughly (calls in flight minus calls the cap allows) times
+tokens per call, until the first results are recorded.
+
+**Alerts are console-only for now.** Real Slack and email senders are not built. The
+guardrail test bans `fetch` and Slack imports in the scanned source, so a real Slack
+sink must live outside it: in the app layer, or in a separate file or package with an
+explicit allowlist in `src/guardrails.test.ts`.
+
+**Planned Slack sink.** It will be a separate module outside `packages/ai/src`
+(for example in the app that owns the runtime, or a small package such as
+`packages/ai-alerts`). It implements `AlertSink` and is passed to `createAiRuntime`
+as `alertSink`, so `packages/ai` never imports Slack or calls `fetch`. It posts the
+alert to the incoming webhook from `loadAlertConfig().slackWebhookUrl`, which stays
+in env and is never logged. It must stay short and failure-tolerant: the budget
+guard already limits the wait to a few seconds and logs a failed send instead of
+failing the call. If it moves into a package, add only that path to the allowlist in
+`src/guardrails.test.ts`. The location is a proposal and needs the lead's sign-off.
+## Guardrails
+
+Nothing here records an adverse decision about a person, approves a profile, or sends
+anything to a client. `src/guardrails.test.ts` checks it: behaviour tests (a model that
+answers with a rejection or approval is refused; a hostile résumé changes nothing) plus
+static tripwires on exported names (the decision-word scan looks at exported names only),
+audit actions and banned send libraries.
+
 ## Tests
 
 ```bash

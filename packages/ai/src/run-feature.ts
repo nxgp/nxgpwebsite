@@ -1,6 +1,7 @@
 import 'server-only'
 import type { z } from 'zod'
 import type { Actor, AiCallRecord, AuditSink, CitedSource } from './audit'
+import type { BudgetGuard } from './budget'
 import { newId } from './ids'
 import type { ContentPart, ModelClient, ModelResult } from './model'
 
@@ -36,6 +37,8 @@ export interface AiRuntime {
   modelClient: ModelClient
   audit: AuditSink
   defaultModel: string
+  /** Per-feature budgets. When set, checked before every call. */
+  budget?: BudgetGuard
 }
 
 export interface FeatureRequest<O> {
@@ -83,8 +86,13 @@ function positiveInteger(value: number, name: string, feature: string): number {
  * schema, is traced, and writes one log record (model, prompt version, inputs,
  * outputs, cited sources), whether it succeeds or fails.
  *
+ * Before each call the feature's budget is checked (see budget.ts). A blocked
+ * call never reaches the model; it is logged as a failed call.
+ *
  * Each call has an output length cap and a time limit, both set per feature. A
  * call that runs out of time fails with AiTimeoutError and is logged as failed.
+ * The time limit covers the model call only, not the budget check. A timed-out call
+ * reports no token usage, so its tokens are not counted against the budget.
  *
  * If the log of a successful call cannot be written, the call fails: no output
  * leaves unlogged. If the log of a failed call cannot be written, the original
@@ -127,24 +135,28 @@ export async function runFeature<O>(
     durationMs: Date.now() - startedAt.getTime(),
   })
 
-  // The time limit is enforced twice: the signal tells the client to stop, and
-  // the race guarantees the job gets an answer even if a client ignores it.
   const controller = new AbortController()
   const timeoutError = new AiTimeoutError(feature.name, timeoutMs)
   let timedOut = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      timedOut = true
-      controller.abort(timeoutError)
-      reject(timeoutError)
-    }, timeoutMs)
-  })
 
   let result: ModelResult | undefined
   let output: O
   let record: AiCallRecord
   try {
+    // Before anything is sent: a feature over its cap is blocked and the team alerted.
+    await runtime.budget?.check(feature.name)
+
+    // The time limit is enforced twice: the signal tells the client to stop, and
+    // the race guarantees the job gets an answer even if a client ignores it.
+    // The timer starts after the budget check so a slow alert cannot use it up.
+    const deadline = new Promise<never>((_, fail) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        controller.abort(timeoutError)
+        fail(timeoutError)
+      }, timeoutMs)
+    })
     result = await Promise.race([
       runtime.modelClient.generate({
         model,
@@ -167,6 +179,7 @@ export async function runFeature<O>(
       }),
       deadline,
     ])
+    runtime.budget?.record(feature.name, result.usage ?? null)
     // Validate here too, so a different ModelClient cannot skip the schema.
     output = feature.schema.parse(result.output)
     record = finish({
@@ -179,12 +192,21 @@ export async function runFeature<O>(
   } catch (caught) {
     // An abort surfaces as an AbortError from the client; report it as the timeout.
     const error = timedOut ? timeoutError : caught
-    // Tokens were spent even if the answer was rejected, so keep the usage.
+    // Tokens were spent even if the answer was rejected, so keep the usage. It comes
+    // from the result when the model answered (already counted above), or from the
+    // error when the SDK attached it, as NoObjectGeneratedError does (counted here).
+    // A call that times out has no usage: the provider may still bill the tokens,
+    // but we cannot see them, so they are NOT counted against the budget.
+    let usage = result?.usage ?? null
+    if (!result && !timedOut) {
+      usage = usageFromError(caught)
+      if (usage) runtime.budget?.record(feature.name, usage)
+    }
     const failed = finish({
       status: 'error',
       output: null,
       sources: [],
-      usage: result?.usage ?? null,
+      usage,
       error: describeError(error),
     })
     // The original error matters more than a second failure while logging it,
@@ -199,6 +221,22 @@ export async function runFeature<O>(
 
   await runtime.audit.logAiCall(record)
   return { output, callId }
+}
+
+/**
+ * Token usage the SDK attached to an error, or null. Checked by shape, not by
+ * class, so it works for any error that carries usage.
+ */
+function usageFromError(error: unknown): ModelResult['usage'] | null {
+  const usage = (error as { usage?: unknown } | null)?.usage
+  if (typeof usage !== 'object' || usage === null) return null
+  const { inputTokens, outputTokens } = usage as Record<string, unknown>
+  const valid = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+  if (!valid(inputTokens) && !valid(outputTokens)) return null
+  return {
+    ...(valid(inputTokens) ? { inputTokens } : {}),
+    ...(valid(outputTokens) ? { outputTokens } : {}),
+  }
 }
 
 function describeError(error: unknown): string {
