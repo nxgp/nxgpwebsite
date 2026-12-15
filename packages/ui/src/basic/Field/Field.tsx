@@ -46,7 +46,7 @@ type FieldTextareaProps = FieldOwnProps &
 export type FieldProps = FieldInputProps | FieldTextareaProps
 
 const control =
-  'focus-ring min-h-touch w-full min-w-0 border bg-surface px-3 py-2.5 text-[14px] text-ink ' +
+  'focus-ring min-h-touch w-full min-w-0 border bg-surface px-3 py-2.5 text-app-small text-ink ' +
   'placeholder:text-ink-faint disabled:cursor-not-allowed disabled:bg-cloud disabled:text-ink-soft'
 
 const helpTones: Record<FieldHelpTone, string> = {
@@ -86,11 +86,11 @@ export function Field(props: FieldProps) {
     'aria-describedby': describedBy,
     'aria-invalid': hasError ? (true as const) : undefined,
   }
-  const classes = cn(control, hasError ? 'border-status-danger' : 'border-hairline')
+  const classes = cn(control, hasError ? 'border-status-danger' : 'border-border-input')
 
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-[12.5px] text-ink-soft">
+      <label htmlFor={id} className="text-app-caption text-ink-soft">
         {label}
         {rest.required && <span aria-hidden="true"> (required)</span>}
       </label>

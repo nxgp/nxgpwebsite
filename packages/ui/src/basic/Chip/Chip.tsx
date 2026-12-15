@@ -37,7 +37,7 @@ export function Chip({
     <span
       {...rest}
       className={cn(
-        'inline-flex items-center gap-1 border px-2.5 py-[3px] text-[12.5px]',
+        'inline-flex items-center gap-1 border px-2.5 py-[3px] text-app-caption',
         variants[variant],
         className,
       )}

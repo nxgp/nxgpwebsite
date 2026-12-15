@@ -15,9 +15,9 @@ export type AvatarProps = {
 } & Omit<HTMLAttributes<HTMLSpanElement>, 'children'>
 
 const sizes: Record<AvatarSize, string> = {
-  32: 'size-8 text-[12px]',
-  40: 'size-10 text-[16px]',
-  48: 'size-12 text-[18px]',
+  32: 'size-8 text-app-caption',
+  40: 'size-10 text-app-body',
+  48: 'size-12 text-app-h3',
 }
 
 const tones: Record<AvatarTone, string> = {

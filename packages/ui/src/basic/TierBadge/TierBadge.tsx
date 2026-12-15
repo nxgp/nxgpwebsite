@@ -19,7 +19,7 @@ export function TierBadge({ tier, className, ...rest }: TierBadgeProps) {
   return (
     <span
       {...rest}
-      className={cn('inline-block px-2.5 py-1 text-[12.5px] text-surface', classes, className)}
+      className={cn('inline-block px-2.5 py-1 text-app-caption text-surface', classes, className)}
     >
       {label}
     </span>

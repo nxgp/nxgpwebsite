@@ -121,7 +121,15 @@ test('(c) Exchange additions match the UI kit', () => {
     '--line-width': '1px',
     '--focus-ring-width': '2px',
     '--focus-ring-color': 'var(--color-accent)',
+    '--focus-ring-color-on-dark': 'var(--color-peri)',
+    '--color-border-input': 'var(--color-hairline)',
     '--spacing-touch': '44px',
   }
   for (const [name, value] of Object.entries(expected)) assert.equal(theme[name], value, name)
+})
+
+test('(c) focus-ring-on-dark utility only swaps the ring colour variable', () => {
+  const found = blocks(themeCss, '@utility focus-ring-on-dark')
+  assert.equal(found.length, 1, '@utility focus-ring-on-dark exists once')
+  assert.deepEqual(decls(found[0]), { '--focus-ring-color': 'var(--focus-ring-color-on-dark)' })
 })

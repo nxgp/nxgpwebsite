@@ -61,7 +61,7 @@ export function ConfirmCard({
         className,
       )}
     >
-      <span id={headingId} className={cn('label-app text-[10.5px]', cancelled ? 'text-ink-soft' : 'text-accent')}>
+      <span id={headingId} className={cn('label-app', cancelled ? 'text-ink-soft' : 'text-accent')}>
         {cancelled ? cancelledHeading : heading}
       </span>
       {!cancelled && <div className="text-app-small text-navy">{detail}</div>}
@@ -76,7 +76,7 @@ export function ConfirmCard({
         </div>
       )}
       <div role="status" className="empty:sr-only">
-        {state === 'confirmed' && <span className="text-[13px] text-status-ok">{confirmedText}</span>}
+        {state === 'confirmed' && <span className="text-app-small text-status-ok">{confirmedText}</span>}
         {cancelled && (
           <span className="text-app-small text-ink-soft">
             {/* Two sentences, so a detail without a full stop doesn't run into the second. */}

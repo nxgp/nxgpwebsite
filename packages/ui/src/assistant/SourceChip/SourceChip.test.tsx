@@ -19,7 +19,7 @@ describe('SourceChip', () => {
       'bg-surface',
       'px-2',
       'py-0.5',
-      'text-[11.5px]',
+      'text-app-caption',
       'text-accent',
       'focus-ring',
       'min-h-6',

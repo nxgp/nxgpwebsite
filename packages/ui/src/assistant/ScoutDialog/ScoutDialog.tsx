@@ -140,7 +140,7 @@ export function ScoutDialog({
           </button>
         </div>
         {context ? (
-          <div className="border-b border-line bg-cloud px-5 py-2.5 text-[12.5px] text-ink-soft">
+          <div className="border-b border-line bg-cloud px-5 py-2.5 text-app-caption text-ink-soft">
             Looking at: <strong className="font-medium text-navy">{context}</strong>
           </div>
         ) : null}

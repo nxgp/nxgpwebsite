@@ -38,7 +38,7 @@ const variants: Record<ScoutLauncherVariant, string> = {
   light: 'inline-flex gap-2 border-accent bg-transparent px-3.5 py-2 font-medium text-accent hover:bg-wash',
   // The accent focus ring is nearly invisible on navy and black, so the ring takes the
   // periwinkle token there.
-  dark: 'flex gap-2.5 border-peri/55 px-3 py-2.5 text-surface [--focus-ring-color:var(--color-peri)] hover:border-peri hover:bg-surface/5',
+  dark: 'flex gap-2.5 border-peri/55 px-3 py-2.5 text-surface focus-ring-on-dark hover:border-peri hover:bg-surface/5',
 }
 
 // Below sm only the mark shows: a 44 by 44 target with the mark centred. From sm up these
@@ -50,7 +50,7 @@ function ScoutMark() {
   return (
     <span
       aria-hidden="true"
-      className="grid size-5 shrink-0 place-items-center bg-accent text-[10.5px] font-semibold text-surface"
+      className="grid size-5 shrink-0 place-items-center bg-accent text-app-label tracking-normal font-semibold text-surface"
     >
       S
     </span>

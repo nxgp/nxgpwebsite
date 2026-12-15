@@ -12,7 +12,7 @@ describe('EmptyState', () => {
     const { container } = render(<EmptyState title="Nothing here yet">Check back later.</EmptyState>)
     const heading = screen.getByRole('heading', { level: 3, name: 'Nothing here yet' })
     expect(heading.tagName).toBe('H3')
-    expect(heading).toHaveClass('text-[16px]', 'font-medium', 'text-navy', 'm-0')
+    expect(heading).toHaveClass('text-app-h3', 'font-medium', 'text-navy', 'm-0')
     const box = container.firstElementChild
     expect(box).toHaveClass('border', 'border-line', 'bg-surface', 'p-[22px]', 'min-h-[150px]', 'flex', 'flex-col', 'gap-3')
     expect(box?.className).not.toMatch(/rounded/)

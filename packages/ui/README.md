@@ -26,6 +26,14 @@ stories glob pick the new folder up.
 Token classes from `@nxgp/tokens` only. No hex values and no arbitrary colours. Join classes with `cn`
 from `@nxgp/ui/lib/cn`.
 
+On navy or black surfaces, put `focus-ring-on-dark` on the container. `AppSidebar` and the dark
+`ScoutLauncher` already carry it; add it to any other navy or black container. Every `focus-ring` inside it
+then draws the peri ring, because the accent ring is only about 2.1:1 on navy and 2.3:1 on black, and a focus
+indicator needs 3:1. A light panel inside a dark container (for example the Scout dialog opened from a
+sidebar, or a white card) inherits the peri ring too; peri still meets 3:1 on white and cloud but not on
+wash, so don't put focusable controls on a wash fill inside a dark container. Field's
+border uses the `border-border-input` token, so the input boundary colour can change in one place.
+
 ## Commands
 
 From the repo root: `pnpm run test`, `pnpm run lint`, `pnpm run typecheck` and `pnpm run build-storybook`.

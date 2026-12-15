@@ -11,7 +11,7 @@ describe('ScoutAnswer', () => {
     expect(screen.getByRole('group', { name: 'Scout answer' })).toBeInTheDocument()
     const p = screen.getByText('Maya has built two apps.')
     expect(p.tagName).toBe('P')
-    expect(p).toHaveClass('text-[14px]', 'leading-relaxed', 'text-ink')
+    expect(p).toHaveClass('text-app-small', 'leading-relaxed', 'text-ink')
     await expectNoAxeViolations(container)
   })
 

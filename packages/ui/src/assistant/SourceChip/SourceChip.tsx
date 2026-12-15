@@ -8,7 +8,7 @@ export type SourceChipProps = {
   href?: string
 } & Omit<HTMLAttributes<HTMLElement>, 'children'>
 
-const base = 'inline-flex items-center border border-hairline bg-surface px-2 py-0.5 text-[11.5px] text-accent'
+const base = 'inline-flex items-center border border-hairline bg-surface px-2 py-0.5 text-app-caption text-accent'
 
 // An inline link chip, like Chip: the WCAG 2.2 AA minimum target of 24px, not the 44px
 // used for full-size controls. cursor-pointer is only on the link form.

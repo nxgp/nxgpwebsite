@@ -43,7 +43,7 @@ const toneClasses: Record<AppSidebarTone, { root: string; column: string; gap: s
     column: 'px-3.5 py-6 gap-6',
     gap: 'mx-3.5',
     inset: 'px-3.5',
-    link: 'px-3.5 py-2.5 text-[14px]',
+    link: 'px-3.5 py-2.5 text-app-small',
     current: 'bg-accent/35 text-surface shadow-[inset_3px_0_0_var(--color-peri)]',
   },
   ops: {
@@ -89,7 +89,7 @@ function NavLinks({ items, tone }: { items: ReadonlyArray<AppSidebarNavItem>; to
  * The underline is the non-colour cue that sets a link apart from the surrounding text (WCAG 1.4.1).
  */
 const footerClasses =
-  'border-t border-bg/12 pt-3.5 text-[13px] text-mist [&_a]:focus-ring [&_a]:text-peri [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:text-surface'
+  'border-t border-bg/12 pt-3.5 text-app-small text-mist [&_a]:focus-ring [&_a]:text-peri [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:text-surface'
 
 /**
  * The developer (navy) and Nx Ops (black) sidebar (boards 07 and 08). From `lg` it is a
@@ -148,7 +148,7 @@ export function AppSidebar({
   return (
     <header
       className={cn(
-        '[--focus-ring-color:var(--color-peri)] lg:sticky lg:top-0 lg:h-dvh lg:shrink-0 lg:overflow-y-auto',
+        'focus-ring-on-dark lg:sticky lg:top-0 lg:h-dvh lg:shrink-0 lg:overflow-y-auto',
         t.root,
         className,
       )}
@@ -164,7 +164,7 @@ export function AppSidebar({
               <button
                 type="button"
                 {...menu.buttonProps}
-                className="focus-ring inline-flex min-h-touch min-w-touch cursor-pointer items-center justify-center gap-2 border border-peri/55 bg-transparent px-3 text-[14px] text-surface hover:border-peri"
+                className="focus-ring inline-flex min-h-touch min-w-touch cursor-pointer items-center justify-center gap-2 border border-peri/55 bg-transparent px-3 text-app-small text-surface hover:border-peri"
               >
                 Menu
                 <MenuIcon open={menu.open} />

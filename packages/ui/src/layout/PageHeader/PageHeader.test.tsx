@@ -31,7 +31,7 @@ describe('PageHeader', () => {
     )
     expect(screen.getByText('Nx Ops')).toHaveClass('label-app', 'text-accent')
     expect(screen.getByText('Who is working with whom.')).toHaveClass('text-ink-soft', 'max-w-[65ch]')
-    expect(screen.getByText('Updated just now')).toHaveClass('text-[12.5px]', 'text-ink-soft')
+    expect(screen.getByText('Updated just now')).toHaveClass('text-app-caption', 'text-ink-soft')
     expect(screen.getByRole('button', { name: 'Record placement' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Export' }).parentElement).toHaveClass('flex-wrap', 'gap-2')
     await expectNoAxeViolations(container)

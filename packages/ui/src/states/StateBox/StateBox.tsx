@@ -33,7 +33,7 @@ export type StateHeadingLevel = 2 | 3 | 4
 /** The state's title, as a heading at the level the page needs. Every level looks the same. */
 export function StateHeading({ level, children }: { level: StateHeadingLevel; children: ReactNode }) {
   const Tag = `h${level}` as const
-  return <Tag className="m-0 text-[16px] font-medium text-navy">{children}</Tag>
+  return <Tag className="m-0 text-app-h3 font-medium text-navy">{children}</Tag>
 }
 
 /** The one sentence under the title. */
