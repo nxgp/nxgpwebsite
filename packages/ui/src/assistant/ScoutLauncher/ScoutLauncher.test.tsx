@@ -64,7 +64,7 @@ describe('ScoutLauncher', () => {
       'bg-transparent',
       'px-3.5',
       'py-2',
-      'text-[13.5px]',
+      'text-app-small',
       'font-medium',
       'text-accent',
       'hover:bg-wash',
@@ -94,7 +94,7 @@ describe('ScoutLauncher', () => {
         'border-peri/55',
         'px-3',
         'py-2.5',
-        'text-[13.5px]',
+        'text-app-small',
         'text-surface',
         'hover:border-peri',
         'hover:bg-surface/5',
@@ -118,6 +118,54 @@ describe('ScoutLauncher', () => {
     expect(screen.getByRole('button', { name: 'Dark' })).toHaveClass('focus-ring', override)
     expect(screen.getByRole('button', { name: 'Light' })).toHaveClass('focus-ring')
     expect(screen.getByRole('button', { name: 'Light' })).not.toHaveClass(override)
+  })
+
+  describe('compact', () => {
+    it('keeps the accessible name "Ask Scout" and hides the label below sm', async () => {
+      const { container } = render(<ScoutLauncher variant="light" compact />)
+      const button = screen.getByRole('button', { name: 'Ask Scout' })
+      const label = screen.getByText('Ask Scout')
+      expect(label.tagName).toBe('SPAN')
+      expect(label).toHaveClass('max-sm:sr-only')
+      expect(button).toContainElement(label)
+      await expectNoAxeViolations(container)
+    })
+
+    it('keeps a 44 by 44 target, centred, with no side padding below sm', () => {
+      render(<ScoutLauncher variant="light" compact />)
+      expect(screen.getByRole('button')).toHaveClass(
+        'min-h-touch',
+        'min-w-touch',
+        'max-sm:justify-center',
+        'max-sm:px-0',
+      )
+    })
+
+    it('works for the dark variant and the link form, and keeps custom children as the name', async () => {
+      const { container } = render(
+        <>
+          <ScoutLauncher variant="dark" compact href="#scout" />
+          <ScoutLauncher variant="dark" compact>
+            Ask Scout about this brief
+          </ScoutLauncher>
+        </>,
+      )
+      const link = screen.getByRole('link', { name: 'Ask Scout' })
+      expect(link).toHaveClass('min-h-touch', 'min-w-touch', 'max-sm:px-0')
+      expect(link).not.toHaveAttribute('aria-haspopup')
+      const button = screen.getByRole('button', { name: 'Ask Scout about this brief' })
+      expect(button).toHaveClass('[--focus-ring-color:var(--color-peri)]')
+      expect(screen.getByText('Ask Scout about this brief')).toHaveClass('max-sm:sr-only')
+      await expectNoAxeViolations(container)
+    })
+
+    it('leaves the default form unchanged', () => {
+      render(<ScoutLauncher variant="light" />)
+      const button = screen.getByRole('button', { name: 'Ask Scout' })
+      expect(button).not.toHaveClass('min-w-touch', 'max-sm:px-0', 'max-sm:justify-center')
+      expect(button.querySelector('.max-sm\\:sr-only')).toBeNull()
+      expect(button.querySelectorAll('span')).toHaveLength(1)
+    })
   })
 
   it('has no disabled state at the type level', () => {

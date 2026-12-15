@@ -67,7 +67,9 @@ panel (it does not fail the build). Keyboard behaviour is tested with
 - `SourceChip`: a source, as a link with `href` and plain text without.
 - `ScoutAnswer`: an answer with its sources as chips, or "Sources: none found". `sources` is required.
 - `ConfirmCard`: confirm before Scout sends, books, publishes or changes a record, in pending, confirmed and cancelled states.
-- `ScoutLauncher`: the "Ask Scout" launcher, light for headers and dark for sidebars. Renders `<a>` with `href`, otherwise a button that opens the Scout dialog.
+- `ScoutLauncher`: the "Ask Scout" launcher, light for headers and dark for sidebars. Renders `<a>` with `href`, otherwise a button that opens the Scout dialog. `compact` shows only the S mark below `sm`, keeping the 44px target and the name.
+- `ScoutDialog`: Scout's panel as a native modal `<dialog>`: full screen on phones, a right-hand drawer from `md`. Closes on the Close button, Esc and a click outside; focus returns to the opener. UI only: the default body says Scout is unavailable.
+- `AskScout`: a `ScoutLauncher` wired to a `ScoutDialog`. The app shells use this.
 
 `states`:
 
@@ -78,3 +80,14 @@ panel (it does not fail the build). Keyboard behaviour is tested with
 - `DraftingStatus`: the message shown while Scout drafts, with a progress bar only when given a real value.
 - `ScoutUnavailable`: Scout can't be reached; says so, says the rest of the page works, and offers a retry.
 - `Notice`: a visibility notice in warn or info, with an optional action under it.
+
+`layout`:
+
+- `Table`: a captioned table in a focusable, named scroll area, so wide tables scroll inside it and the page never scrolls sideways. Loading and empty states.
+- `PageHeader`: the page's h1 with an optional label, description, meta and actions, in `page` and `bar` sizes.
+
+`shells`:
+
+- `SkipLink`: "Skip to content", hidden until focused.
+- `AppTopHeader`: the client top header. Below `lg` the nav and secondary actions move behind a Menu button.
+- `AppSidebar`: the developer (navy) and Nx Ops (black) sidebars, a sticky column from `lg` and a top bar with a Menu button below it. Every focusable inside gets the peri focus ring.
