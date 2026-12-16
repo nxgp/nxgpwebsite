@@ -122,7 +122,7 @@ test('(c) Exchange additions match the UI kit', () => {
     '--focus-ring-width': '2px',
     '--focus-ring-color': 'var(--color-accent)',
     '--focus-ring-color-on-dark': 'var(--color-peri)',
-    '--color-border-input': 'var(--color-hairline)',
+    '--color-border-input': '#868a93',
     '--spacing-touch': '44px',
   }
   for (const [name, value] of Object.entries(expected)) assert.equal(theme[name], value, name)
@@ -132,4 +132,24 @@ test('(c) focus-ring-on-dark utility only swaps the ring colour variable', () =>
   const found = blocks(themeCss, '@utility focus-ring-on-dark')
   assert.equal(found.length, 1, '@utility focus-ring-on-dark exists once')
   assert.deepEqual(decls(found[0]), { '--focus-ring-color': 'var(--focus-ring-color-on-dark)' })
+})
+
+test('(c) input border meets 3:1 (WCAG 1.4.11) on surface and bg', () => {
+  const rgb = (name) => {
+    const m = /^#([0-9a-f]{6})$/i.exec(theme[name] ?? '')
+    assert.ok(m, `${name} must be a 6-digit hex, got ${theme[name]}`)
+    return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
+  }
+  const luminance = (name) => {
+    const [r, g, b] = rgb(name).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const ratio = (a, b) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+    return (hi + 0.05) / (lo + 0.05)
+  }
+  for (const bg of ['--color-surface', '--color-bg']) {
+    const r = ratio('--color-border-input', bg)
+    assert.ok(r >= 3, `border-input on ${bg} is ${r.toFixed(2)}:1, needs 3:1`)
+  }
 })

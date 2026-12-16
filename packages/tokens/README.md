@@ -14,6 +14,7 @@ The shared Tailwind v4 theme for `apps/web` and `apps/exchange`. CSS only, no bu
 - Focus: `focus-ring` draws the accent ring. On a navy or black surface add `focus-ring-on-dark` to the
   container and every `focus-ring` inside takes `--focus-ring-color-on-dark` (peri) instead.
 - `--color-border-input` is the colour of input boundaries (Field), so it can change in one place.
+  It is cool grey `#868a93`: 3:1 or more on `surface` and `bg`, under 3:1 on `wash`.
 - Don't add plain `:root` rules in Section B: they are always emitted and would change
   the marketing CSS.
 - `pnpm run test` checks that the original tokens are unchanged, that both apps import the

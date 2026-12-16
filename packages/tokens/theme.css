@@ -113,8 +113,9 @@
   --color-muted: var(--color-ink-faint);
   --color-ops: var(--color-rail);
 
-  /* Input boundaries (Field). WCAG 1.4.11 needs 3:1; held at hairline until design picks the colour. */
-  --color-border-input: var(--color-hairline);
+  /* Input boundaries (Field). Cool grey: 3.46:1 on surface, 3.40:1 on bg, meeting the 3:1 of WCAG 1.4.11.
+     Under 3:1 on wash, so keep inputs off wash fills. */
+  --color-border-input: #868a93;
 
   /* status pairs (text on fill); always shown with a word */
   --color-status-ok: #17733a;

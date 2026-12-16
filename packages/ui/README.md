@@ -32,7 +32,8 @@ then draws the peri ring, because the accent ring is only about 2.1:1 on navy an
 indicator needs 3:1. A light panel inside a dark container (for example the Scout dialog opened from a
 sidebar, or a white card) inherits the peri ring too; peri still meets 3:1 on white and cloud but not on
 wash, so don't put focusable controls on a wash fill inside a dark container. Field's
-border uses the `border-border-input` token, so the input boundary colour can change in one place.
+border uses the `border-border-input` token, so the input boundary colour can change in one place. The
+token is `#868a93` (3:1 or more on surface and bg), so don't put a Field on a wash fill (2.96:1).
 
 ## Commands
 
