@@ -112,14 +112,19 @@ export function buildMinimalPdf(text: string = 'Jane Example'): Uint8Array<Array
 /** A real AI SDK language model that answers with `answer` as JSON. */
 export function scriptedModel(
   answer: unknown,
-  options: { beforeAnswer?: (abortSignal: AbortSignal | undefined) => Promise<void> } = {},
+  options: {
+    beforeAnswer?: (abortSignal: AbortSignal | undefined) => Promise<void>
+    /** Raw answer text, in place of `answer` as JSON. */
+    text?: string
+    finishReason?: 'stop' | 'length' | 'content-filter'
+  } = {},
 ) {
   return new MockLanguageModelV4({
     doGenerate: async (callOptions) => {
       await options.beforeAnswer?.(callOptions.abortSignal)
       return {
-        content: [{ type: 'text', text: JSON.stringify(answer) }],
-        finishReason: { unified: 'stop', raw: undefined },
+        content: [{ type: 'text', text: options.text ?? JSON.stringify(answer) }],
+        finishReason: { unified: options.finishReason ?? 'stop', raw: undefined },
         usage: {
           inputTokens: { total: 120, noCache: 120, cacheRead: undefined, cacheWrite: undefined },
           outputTokens: { total: 45, text: 45, reasoning: undefined },

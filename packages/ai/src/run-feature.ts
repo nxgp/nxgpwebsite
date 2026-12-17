@@ -16,8 +16,12 @@ export interface FeatureDefinition<O> {
   /** Stable name used in logs and as the trace name, for example `resume-parse`. */
   name: string
   prompt: Prompt
-  /** The only shape the model's answer may take. Anything else fails the call. */
-  schema: z.ZodType<O>
+  /**
+   * The only shape the model's answer may take. Anything else fails the call. The
+   * answer is checked twice (by the AI SDK and in runFeature), so the schema must
+   * not change it: the type rules out transforms and defaults.
+   */
+  schema: z.ZodType<O, O>
   /** Gateway model id. Defaults to the runtime's default model. */
   model?: string
   /** Upper bound on the answer length, in tokens. Defaults to DEFAULT_MAX_OUTPUT_TOKENS. */
@@ -179,19 +183,24 @@ export async function runFeature<O>(
   } catch (caught) {
     // An abort surfaces as an AbortError from the client; report it as the timeout.
     const error = timedOut ? timeoutError : caught
-    // Tokens were spent even if the answer was rejected, so keep the usage.
+    // Tokens were spent even if the answer was rejected, so keep the usage. It comes
+    // from the result when the model answered, or from the error when the client
+    // attached it, as AiModelError does. A call that times out has no usage.
+    const usage = result?.usage ?? (timedOut ? null : usageFromError(caught))
     const failed = finish({
       status: 'error',
       output: null,
       sources: [],
-      usage: result?.usage ?? null,
+      usage,
       error: describeError(error),
     })
     // The original error matters more than a second failure while logging it,
     // but that second failure must not vanish silently.
-    await runtime.audit.logAiCall(failed).catch((logError: unknown) => {
+    try {
+      await runtime.audit.logAiCall(failed)
+    } catch (logError) {
       console.error(`Could not write the AI call log for failed call ${callId}:`, logError)
-    })
+    }
     throw error
   } finally {
     clearTimeout(timer)
@@ -199,6 +208,22 @@ export async function runFeature<O>(
 
   await runtime.audit.logAiCall(record)
   return { output, callId }
+}
+
+/**
+ * Token usage the model client attached to an error, or null. Checked by shape, not by
+ * class, so it works for any error that carries usage.
+ */
+function usageFromError(error: unknown): ModelResult['usage'] | null {
+  const usage = (error as { usage?: unknown } | null)?.usage
+  if (typeof usage !== 'object' || usage === null) return null
+  const { inputTokens, outputTokens } = usage as Record<string, unknown>
+  const valid = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+  if (!valid(inputTokens) && !valid(outputTokens)) return null
+  return {
+    ...(valid(inputTokens) ? { inputTokens } : {}),
+    ...(valid(outputTokens) ? { outputTokens } : {}),
+  }
 }
 
 function describeError(error: unknown): string {

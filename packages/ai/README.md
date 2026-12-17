@@ -9,12 +9,20 @@ inputs, outputs, cited sources), on success and on failure. If the record of a
 successful call cannot be written, the call fails.
 
 ```ts
-import { createAiRuntime, createInMemoryAuditSink, parseResumeJob, registerTracing, loadAiConfig } from '@nxgp/ai'
+import { createAiRuntime, loadAiConfig, parseResumeJob, registerTracing, type AiRuntime } from '@nxgp/ai'
 
 registerTracing(loadAiConfig())                       // once at server start
-const runtime = createAiRuntime({ audit: createInMemoryAuditSink() })
-const { prefill } = await parseResumeJob({ runtime, storage }, job)
+
+// One runtime per process, built on first use.
+const store = globalThis as { aiRuntime?: AiRuntime }
+const aiRuntime = () => (store.aiRuntime ??= createAiRuntime({ audit }))
+
+const { prefill } = await parseResumeJob({ runtime: aiRuntime(), storage }, job)
 ```
+
+`audit` is an `AuditSink`; until 1.4 lands, use `createInMemoryAuditSink()` outside
+production. Do not build the runtime while a module loads: `next build` loads every
+route, so the build fails where `AI_GATEWAY_API_KEY` is not set, as in CI.
 
 ## Flush tracing on Vercel
 

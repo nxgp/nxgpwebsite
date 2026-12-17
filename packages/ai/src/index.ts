@@ -15,6 +15,7 @@ export {
   type InMemoryAuditSink,
 } from './audit'
 export {
+  AiModelError,
   createGatewayModelClient,
   type ContentPart,
   type ModelClient,

@@ -20,7 +20,9 @@ const sourced = <T extends z.ZodType>(value: T) =>
   z.object({ value, source }).strict().nullable()
 
 /**
- * Application fields to prefill, each with the source it came from.
+ * Application fields to prefill, each with the source it came from. The values are
+ * text from the material, not checked as a real email, phone or URL: the application
+ * form checks them, as it does anything typed by hand.
  *
  * The schema is strict and has no score, rating, ranking, tier or decision
  * field: parsing cannot screen or reject anyone, and a model that adds such a

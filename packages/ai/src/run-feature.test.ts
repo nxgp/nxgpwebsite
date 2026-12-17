@@ -114,6 +114,37 @@ describe('runFeature', () => {
     expect(audit.aiCalls[0]).toMatchObject({ status: 'error', error: 'Error: gateway down' })
   })
 
+  it('takes no schema that changes the answer, since the answer is checked twice', () => {
+    const changing = z.object({ answer: z.number().transform(String) })
+    // @ts-expect-error: the second check would refuse what the first one returned.
+    const refused: FeatureDefinition<{ answer: string }> = { ...feature, schema: changing }
+
+    const once = changing.parse({ answer: 1 })
+    expect(refused.schema.safeParse(once).success).toBe(false)
+  })
+
+  it('keeps the original error when the log sink throws before it returns a promise', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const runtime: AiRuntime = {
+      defaultModel: 'test/default-model',
+      modelClient: {
+        async generate() {
+          throw new Error('gateway down')
+        },
+      },
+      audit: {
+        ...createInMemoryAuditSink(),
+        logAiCall() {
+          throw new Error('log store down')
+        },
+      },
+    }
+
+    await expect(runFeature(runtime, feature, makeRequest())).rejects.toThrow('gateway down')
+    expect(consoleError).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
   it('reports, rather than hides, a failure to log a failed call', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const runtime: AiRuntime = {

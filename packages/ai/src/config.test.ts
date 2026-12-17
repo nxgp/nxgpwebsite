@@ -37,6 +37,21 @@ describe('loadAiConfig', () => {
     })
   })
 
+  it('drops stray spaces and line breaks around a value, as pasted keys often have', () => {
+    const config = loadAiConfig({
+      AI_GATEWAY_API_KEY: ' gw-key\n',
+      AI_DEFAULT_MODEL: 'some/model ',
+      LANGFUSE_PUBLIC_KEY: 'pk\r\n',
+      LANGFUSE_SECRET_KEY: ' sk',
+    })
+
+    expect(config).toMatchObject({
+      gatewayApiKey: 'gw-key',
+      defaultModel: 'some/model',
+      langfuse: { publicKey: 'pk', secretKey: 'sk' },
+    })
+  })
+
   it('refuses half a Langfuse configuration', () => {
     expect(() => loadAiConfig({ LANGFUSE_PUBLIC_KEY: 'pk-test' })).toThrow(/half configured/)
     expect(() => loadAiConfig({ LANGFUSE_SECRET_KEY: 'sk-test' })).toThrow(/half configured/)
