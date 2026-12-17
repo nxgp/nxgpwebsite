@@ -23,7 +23,7 @@ describe('Button', () => {
     const { container } = render(<Button>Primary</Button>)
     const el = screen.getByRole('button')
     expect(el).toHaveClass('bg-accent', 'text-surface', 'border-accent', 'hover:bg-navy', 'hover:border-navy')
-    expect(el).toHaveClass('min-h-touch', 'focus-ring', 'font-medium', 'text-[14px]')
+    expect(el).toHaveClass('min-h-touch', 'focus-ring', 'font-medium', 'text-app-small', 'px-5', 'py-3')
     await expectNoAxeViolations(container)
   })
 
@@ -45,11 +45,12 @@ describe('Button', () => {
     await expectNoAxeViolations(container)
   })
 
-  it('uses the smaller type for size sm but keeps the touch height', async () => {
+  it('shares the text size with md for size sm, differs by padding, and keeps the touch height', async () => {
     const { container } = render(<Button size="sm">Book it</Button>)
     const el = screen.getByRole('button')
-    expect(el).toHaveClass('text-[13px]', 'min-h-touch')
-    expect(el).not.toHaveClass('text-[14px]')
+    expect(el).toHaveClass('text-app-small', 'px-3.5', 'py-2', 'min-h-touch')
+    expect(el).not.toHaveClass('px-5')
+    expect(el).not.toHaveClass('py-3')
     await expectNoAxeViolations(container)
   })
 

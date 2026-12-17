@@ -13,7 +13,7 @@ describe('ScoutLauncher', () => {
     expect(button).toHaveAttribute('aria-haspopup', 'dialog')
     const mark = container.querySelector('[aria-hidden="true"]')
     expect(mark).toHaveTextContent('S')
-    expect(mark).toHaveClass('bg-accent', 'text-surface', 'text-[10.5px]', 'font-semibold', 'size-5')
+    expect(mark).toHaveClass('bg-accent', 'text-surface', 'text-app-label', 'tracking-normal', 'font-semibold', 'size-5')
     await expectNoAxeViolations(container)
   })
 
@@ -108,7 +108,7 @@ describe('ScoutLauncher', () => {
   })
 
   it('swaps the focus ring to peri on the dark variant only (accent fails on navy and black)', () => {
-    const override = '[--focus-ring-color:var(--color-peri)]'
+    const override = 'focus-ring-on-dark'
     render(
       <>
         <ScoutLauncher variant="dark">Dark</ScoutLauncher>
@@ -154,7 +154,7 @@ describe('ScoutLauncher', () => {
       expect(link).toHaveClass('min-h-touch', 'min-w-touch', 'max-sm:px-0')
       expect(link).not.toHaveAttribute('aria-haspopup')
       const button = screen.getByRole('button', { name: 'Ask Scout about this brief' })
-      expect(button).toHaveClass('[--focus-ring-color:var(--color-peri)]')
+      expect(button).toHaveClass('focus-ring-on-dark')
       expect(screen.getByText('Ask Scout about this brief')).toHaveClass('max-sm:sr-only')
       await expectNoAxeViolations(container)
     })

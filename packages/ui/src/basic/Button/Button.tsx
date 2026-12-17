@@ -7,7 +7,7 @@ export type ButtonSize = 'md' | 'sm'
 type ButtonOwnProps = {
   /** One primary per view. */
   variant?: ButtonVariant
-  /** `sm` is the ConfirmCard size. Both stay at least 44px tall. */
+  /** `sm` is the ConfirmCard size. Both share one text size and differ by padding; both stay at least 44px tall. */
   size?: ButtonSize
   disabled?: boolean
   className?: string
@@ -35,9 +35,9 @@ const variants: Record<ButtonVariant, string> = {
 }
 
 const sizes: Record<ButtonVariant, Record<ButtonSize, string>> = {
-  primary: { md: 'px-5 py-3 text-[14px]', sm: 'px-3.5 py-2 text-[13px]' },
-  secondary: { md: 'px-5 py-3 text-[14px]', sm: 'px-3.5 py-2 text-[13px]' },
-  text: { md: 'px-2 py-3 text-[14px]', sm: 'px-2 py-2 text-[13px]' },
+  primary: { md: 'px-5 py-3 text-app-small', sm: 'px-3.5 py-2 text-app-small' },
+  secondary: { md: 'px-5 py-3 text-app-small', sm: 'px-3.5 py-2 text-app-small' },
+  text: { md: 'px-2 py-3 text-app-small', sm: 'px-2 py-2 text-app-small' },
 }
 
 // The border matches the fill, so it looks borderless (as on the board) but keeps the

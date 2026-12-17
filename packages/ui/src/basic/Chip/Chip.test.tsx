@@ -12,7 +12,7 @@ describe('Chip', () => {
       'bg-surface',
       'text-ink-soft',
       'inline-flex',
-      'text-[12.5px]',
+      'text-app-caption',
       'px-2.5',
       'py-[3px]',
     )

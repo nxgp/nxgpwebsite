@@ -29,7 +29,7 @@ export function AIDraftLabel({ children, tone = 'accent', className, ...rest }: 
     return null
   }
   return (
-    <span {...rest} className={cn('label-app text-[10.5px]', tones[tone], className)}>
+    <span {...rest} className={cn('label-app', tones[tone], className)}>
       {children}
     </span>
   )

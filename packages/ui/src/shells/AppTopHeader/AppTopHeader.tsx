@@ -111,7 +111,7 @@ export function AppTopHeader({
       {skipLink ? <SkipLink targetId={skipTo} /> : null}
       <div className="flex min-h-16 items-center gap-3 px-4 sm:px-6 lg:gap-6 lg:px-8">
         <div className="min-w-0">{brand}</div>
-        <nav aria-label={navLabel} className="hidden gap-6 self-stretch text-[14px] lg:flex">
+        <nav aria-label={navLabel} className="hidden gap-6 self-stretch text-app-small lg:flex">
           <NavLinks items={navItems} className="" />
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
@@ -120,7 +120,7 @@ export function AppTopHeader({
           <button
             type="button"
             {...menu.buttonProps}
-            className="focus-ring inline-flex min-h-touch min-w-touch cursor-pointer items-center justify-center gap-2 border border-line bg-transparent px-3 text-[14px] text-navy hover:border-hairline lg:hidden"
+            className="focus-ring inline-flex min-h-touch min-w-touch cursor-pointer items-center justify-center gap-2 border border-line bg-transparent px-3 text-app-small text-navy hover:border-hairline lg:hidden"
           >
             Menu
             <MenuIcon open={menu.open} />
@@ -129,7 +129,7 @@ export function AppTopHeader({
       </div>
       {menu.open ? (
         <div {...menu.panelProps} className="border-t border-line px-4 py-3 sm:px-6 lg:hidden">
-          <nav aria-label={navLabel} className="flex flex-col text-[14px]">
+          <nav aria-label={navLabel} className="flex flex-col text-app-small">
             <NavLinks items={navItems} className="self-start" />
           </nav>
           {menuActions ? <div className="mt-3 flex flex-wrap items-center gap-3">{menuActions}</div> : null}

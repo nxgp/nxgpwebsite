@@ -125,7 +125,7 @@ describe('ScoutDialog', () => {
     rerender(<ScoutDialog open onClose={() => {}} context="Brief for a mobile app" />)
     const row = screen.getByText(/Looking at:/)
     expect(row).toHaveTextContent('Looking at: Brief for a mobile app')
-    expect(row).toHaveClass('bg-cloud', 'border-b', 'border-line', 'text-[12.5px]', 'text-ink-soft')
+    expect(row).toHaveClass('bg-cloud', 'border-b', 'border-line', 'text-app-caption', 'text-ink-soft')
     expect(screen.getByText('Brief for a mobile app').tagName).toBe('STRONG')
   })
 

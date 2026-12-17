@@ -11,7 +11,7 @@ describe('ErrorState', () => {
   it('renders an h3 title and the sentence, with a line border by default', async () => {
     const { container } = render(<ErrorState title="This profile isn't available">The developer may be paused.</ErrorState>)
     expect(screen.getByRole('heading', { level: 3, name: "This profile isn't available" })).toHaveClass(
-      'text-[16px]',
+      'text-app-h3',
       'font-medium',
       'text-navy',
     )

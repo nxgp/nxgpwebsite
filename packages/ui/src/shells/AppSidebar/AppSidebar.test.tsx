@@ -152,7 +152,7 @@ describe('AppSidebar', () => {
     expect(nav).toHaveClass('flex', 'flex-col', 'gap-0.5')
     expect(nav.parentElement).toHaveClass('hidden', 'lg:flex', 'flex-col', 'gap-6', 'py-6', 'px-3.5')
     const current = screen.getByRole('link', { name: 'Onboarding' })
-    expect(current).toHaveClass('bg-accent/35', 'text-surface', 'shadow-[inset_3px_0_0_var(--color-peri)]', 'px-3.5', 'py-2.5', 'text-[14px]')
+    expect(current).toHaveClass('bg-accent/35', 'text-surface', 'shadow-[inset_3px_0_0_var(--color-peri)]', 'px-3.5', 'py-2.5', 'text-app-small')
     const other = screen.getByRole('link', { name: 'Profile' })
     expect(other).toHaveClass('text-haze', 'hover:text-surface')
     expect(other).not.toHaveClass('bg-accent/35')
@@ -172,7 +172,9 @@ describe('AppSidebar', () => {
 
   it('sets the peri focus ring once on the root so everything inside inherits it', () => {
     render(<Sidebar />)
-    expect(screen.getByRole('banner')).toHaveClass('[--focus-ring-color:var(--color-peri)]')
+    const banner = screen.getByRole('banner')
+    expect(banner).toHaveClass('focus-ring-on-dark')
+    expect(banner).not.toHaveClass('[--focus-ring-color:var(--color-peri)]')
     expect(screen.getByRole('button', { name: 'Menu' })).toHaveClass('focus-ring', 'border-peri/55', 'text-surface')
     expect(screen.getByRole('link', { name: 'Contact vetting' }).closest('div')).toHaveClass(
       '[&_a]:focus-ring',
@@ -200,7 +202,7 @@ describe('AppSidebar', () => {
       'border-t',
       'border-bg/12',
       'pt-3.5',
-      'text-[13px]',
+      'text-app-small',
       'text-mist',
     )
     const bar = screen.getByRole('button', { name: 'Menu' }).parentElement?.parentElement as HTMLElement

@@ -105,7 +105,7 @@ export function TrackerStep({
         <div className="min-w-0">
           <div
             className={cn(
-              'text-[14.5px] font-medium',
+              'text-app-small font-medium',
               state === 'upcoming' ? 'text-ink-soft' : 'text-navy',
             )}
           >
@@ -114,13 +114,13 @@ export function TrackerStep({
           </div>
           {subtitle && (
             <div
-              className={cn('text-[12.5px]', state === 'current' ? 'text-ink-soft' : 'text-ink-faint')}
+              className={cn('text-app-caption', state === 'current' ? 'text-ink-soft' : 'text-ink-faint')}
             >
               {subtitle}
             </div>
           )}
         </div>
-        {showStatus && <div className="text-[12.5px]">{showStatus}</div>}
+        {showStatus && <div className="text-app-caption">{showStatus}</div>}
       </div>
       {children && <div className="ml-[46px]">{children}</div>}
     </li>

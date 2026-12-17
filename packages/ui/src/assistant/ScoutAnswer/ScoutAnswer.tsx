@@ -35,7 +35,7 @@ export function ScoutAnswer({ children, sources, actions, className, ...rest }: 
   const hasSources = shown.length > 0
   return (
     <div role="group" aria-label="Scout answer" {...rest} className={cn('flex flex-col gap-2.5', className)}>
-      <p className="text-[14px] leading-relaxed text-ink">{children}</p>
+      <p className="text-app-small leading-relaxed text-ink">{children}</p>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       {hasSources ? (
         <div className="flex flex-wrap items-center gap-2 text-app-caption">

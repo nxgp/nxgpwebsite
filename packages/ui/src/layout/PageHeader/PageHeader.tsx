@@ -47,7 +47,7 @@ export function PageHeader({
         {eyebrow ? <p className="label-app m-0 text-accent">{eyebrow}</p> : null}
         <h1 className="m-0 text-app-h2 text-navy">{title}</h1>
         {description ? <div className="max-w-[65ch] text-app-small text-ink-soft">{description}</div> : null}
-        {meta ? <div className="ml-auto text-[12.5px] text-ink-soft">{meta}</div> : null}
+        {meta ? <div className="ml-auto text-app-caption text-ink-soft">{meta}</div> : null}
         {actions ? (
           <div className={cn('flex flex-wrap gap-2', meta ? '' : 'ml-auto')}>{actions}</div>
         ) : null}
@@ -65,7 +65,7 @@ export function PageHeader({
         </div>
         {meta || actions ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:ml-auto">
-            {meta ? <div className="text-[12.5px] text-ink-soft">{meta}</div> : null}
+            {meta ? <div className="text-app-caption text-ink-soft">{meta}</div> : null}
             {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
           </div>
         ) : null}

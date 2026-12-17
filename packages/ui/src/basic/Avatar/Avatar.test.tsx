@@ -37,9 +37,9 @@ describe('Avatar', () => {
   })
 
   it.each([
-    [32, 'size-8', 'text-[12px]'],
-    [40, 'size-10', 'text-[16px]'],
-    [48, 'size-12', 'text-[18px]'],
+    [32, 'size-8', 'text-app-caption'],
+    [40, 'size-10', 'text-app-body'],
+    [48, 'size-12', 'text-app-h3'],
   ] as const)('sizes %i', (size, box, text) => {
     render(<Avatar name="Maya R." size={size} />)
     expect(screen.getByRole('img')).toHaveClass(box, text)
