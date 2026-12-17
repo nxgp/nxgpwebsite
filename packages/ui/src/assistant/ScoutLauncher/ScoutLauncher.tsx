@@ -8,6 +8,11 @@ type ScoutLauncherOwnProps = {
   variant: ScoutLauncherVariant
   /** Defaults to "Ask Scout". */
   children?: ReactNode
+  /**
+   * Below `sm` (640px) show only the S mark, as a 44 by 44 target. The label stays in the
+   * accessible name at every width. From `sm` up it looks the same as without this prop.
+   */
+  compact?: boolean
   className?: string
 }
 
@@ -27,7 +32,7 @@ type ScoutLauncherAsLinkProps = ScoutLauncherOwnProps &
 export type ScoutLauncherProps = ScoutLauncherAsButtonProps | ScoutLauncherAsLinkProps
 
 // min-h-touch keeps the 44px target. No disabled state exists, so cursor-pointer sits on the base.
-const base = 'focus-ring min-h-touch cursor-pointer items-center border text-[13.5px]'
+const base = 'focus-ring min-h-touch cursor-pointer items-center border text-app-small'
 
 const variants: Record<ScoutLauncherVariant, string> = {
   light: 'inline-flex gap-2 border-accent bg-transparent px-3.5 py-2 font-medium text-accent hover:bg-wash',
@@ -35,6 +40,10 @@ const variants: Record<ScoutLauncherVariant, string> = {
   // periwinkle token there.
   dark: 'flex gap-2.5 border-peri/55 px-3 py-2.5 text-surface [--focus-ring-color:var(--color-peri)] hover:border-peri hover:bg-surface/5',
 }
+
+// Below sm only the mark shows: a 44 by 44 target with the mark centred. From sm up these
+// classes change nothing (the label is wider than 44px).
+const compactClasses = 'min-w-touch max-sm:justify-center max-sm:px-0'
 
 /** The Scout mark. Decorative, so it is hidden: the name is the text beside it. */
 function ScoutMark() {
@@ -49,14 +58,16 @@ function ScoutMark() {
 }
 
 export function ScoutLauncher(props: ScoutLauncherProps) {
-  const { variant, children = 'Ask Scout', className, ...rest } = props
-  const classes = cn(base, variants[variant], className)
+  const { variant, children = 'Ask Scout', compact = false, className, ...rest } = props
+  const classes = cn(base, variants[variant], compact && compactClasses, className)
+  // sr-only keeps the text in the accessible name while only the mark shows on a phone.
+  const label = compact ? <span className="max-sm:sr-only">{children}</span> : children
 
   if (rest.href !== undefined) {
     return (
       <a {...rest} className={classes}>
         <ScoutMark />
-        {children}
+        {label}
       </a>
     )
   }
@@ -65,7 +76,7 @@ export function ScoutLauncher(props: ScoutLauncherProps) {
   return (
     <button type="button" {...buttonRest} aria-haspopup="dialog" className={classes}>
       <ScoutMark />
-      {children}
+      {label}
     </button>
   )
 }

@@ -35,3 +35,25 @@ export const AsLink: Story = { args: { variant: 'light', href: '#scout' } }
 export const Expanded: Story = {
   args: { variant: 'light', 'aria-expanded': true, 'aria-controls': 'scout-dialog' },
 }
+
+/**
+ * Below 640px only the S mark shows, as a 44 by 44 target. The name is still "Ask Scout".
+ * Shown at 360px, light on the header colour and dark on navy and black.
+ */
+export const Compact: Story = {
+  args: { variant: 'light', compact: true },
+  globals: { viewport: { value: 'w360', isRotated: false } },
+  render: (args) => (
+    <div className="flex flex-col gap-sp-16">
+      <div className="flex items-center gap-3 border-b border-line bg-bg p-3">
+        <ScoutLauncher {...args} variant="light" />
+      </div>
+      <div className="flex items-center gap-3 bg-navy p-3">
+        <ScoutLauncher {...args} variant="dark" />
+      </div>
+      <div className="flex items-center gap-3 bg-ops p-3">
+        <ScoutLauncher {...args} variant="dark" />
+      </div>
+    </div>
+  ),
+}
