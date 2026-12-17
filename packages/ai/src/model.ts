@@ -14,7 +14,7 @@ export type ContentPart =
   | { type: 'file'; data: Uint8Array; mediaType: string }
 
 export interface ModelRequest {
-  /** Gateway model id, for example `anthropic/claude-sonnet-5.5`. */
+  /** Gateway model id, for example `anthropic/claude-haiku-5.5`. */
   model: string
   system: string
   content: ContentPart[]
