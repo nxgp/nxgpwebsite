@@ -19,7 +19,8 @@ export interface FeatureDefinition<O> {
   /**
    * The only shape the model's answer may take. Anything else fails the call. The
    * answer is checked twice (by the AI SDK and in runFeature), so the schema must
-   * not change it: the type rules out transforms and defaults.
+   * not change it. The type refuses defaults and transforms to another type. One
+   * that keeps the type compiles but would run twice, so do not use it.
    */
   schema: z.ZodType<O, O>
   /** Gateway model id. Defaults to the runtime's default model. */
