@@ -1,7 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 
-export const DEFAULT_MODEL = 'anthropic/claude-sonnet-5.5'
+export const DEFAULT_MODEL = 'anthropic/claude-haiku-5.5'
 export const DEFAULT_LANGFUSE_BASE_URL = 'https://cloud.langfuse.com'
 
 // Pasted values often carry a space or line break, and a key with one is refused.

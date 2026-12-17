@@ -26,13 +26,13 @@ describe('loadAiConfig', () => {
   it('reads the gateway key, model and Langfuse keys from the environment', () => {
     const config = loadAiConfig({
       AI_GATEWAY_API_KEY: 'test-gateway-key',
-      AI_DEFAULT_MODEL: 'anthropic/claude-haiku-5.5',
+      AI_DEFAULT_MODEL: 'anthropic/claude-sonnet-5.5',
       LANGFUSE_PUBLIC_KEY: 'pk-test',
       LANGFUSE_SECRET_KEY: 'sk-test',
     })
     expect(config).toEqual({
       gatewayApiKey: 'test-gateway-key',
-      defaultModel: 'anthropic/claude-haiku-5.5',
+      defaultModel: 'anthropic/claude-sonnet-5.5',
       langfuse: { publicKey: 'pk-test', secretKey: 'sk-test', baseUrl: DEFAULT_LANGFUSE_BASE_URL },
     })
   })
