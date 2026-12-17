@@ -23,7 +23,8 @@ export interface BudgetConfig {
 }
 
 const DEFAULT_VAR = 'AI_BUDGET_DEFAULT_TOKENS_PER_DAY'
-const FEATURE_VAR = /^AI_BUDGET_([A-Z0-9_]+)_TOKENS_PER_DAY$/
+// The middle part is a feature key as `featureKey` makes them.
+const FEATURE_VAR = /^AI_BUDGET_([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)_TOKENS_PER_DAY$/
 
 function parseCap(name: string, value: string | undefined): number | undefined {
   if (value === undefined || value.trim() === '') return undefined
@@ -50,6 +51,7 @@ export function featureKey(name: string): string {
   }
   return name.toUpperCase().replace(/-/g, '_')
 }
+
 /**
  * Reads caps from the environment only. `AI_BUDGET_DEFAULT_TOKENS_PER_DAY` is the
  * default; `AI_BUDGET_<FEATURE>_TOKENS_PER_DAY` overrides it for one feature,
@@ -70,10 +72,10 @@ export function loadBudgetConfig(
 
 /**
  * Variables that start with `AI_BUDGET_` (in any case) but are not a budget
- * variable this layer reads, for example one missing `_PER_DAY` or written in lower
- * case. Without a warning they would be ignored silently and leave the feature with
- * no cap. A misspelled prefix (say `AI_BUGDET_`) cannot be told apart from an
- * unrelated variable, so it is not caught.
+ * variable this layer reads, for example one missing `_PER_DAY`, written in lower
+ * case or with a double `_`. Without a warning they would be ignored silently and
+ * leave the feature with no cap. A misspelled prefix (say `AI_BUGDET_`) cannot be
+ * told apart from an unrelated variable, so it is not caught.
  */
 export function unrecognizedBudgetVars(
   env: Record<string, string | undefined> = process.env,
@@ -119,6 +121,10 @@ export interface BudgetGuard {
 
 const DEFAULT_ALERT_TIMEOUT_MS = 5_000
 
+/** A NaN or infinite count from a provider would block the feature for the whole day. */
+const countable = (tokens: number | undefined) =>
+  tokens !== undefined && Number.isFinite(tokens) && tokens > 0 ? tokens : 0
+
 export function createBudgetGuard(options: {
   config: BudgetConfig
   alerts: AlertSink
@@ -141,7 +147,8 @@ export function createBudgetGuard(options: {
       const name = featureKey(feature)
       const cap = capFor(name)
       if (cap === undefined) return
-      const key = `${period()}|${name}`
+      const today = period()
+      const key = `${today}|${name}`
       const used = spent.get(key) ?? 0
       if (used < cap) return
 
@@ -156,7 +163,7 @@ export function createBudgetGuard(options: {
             options.alerts.send({
               kind: 'budget_exceeded',
               feature,
-              period: period(),
+              period: today,
               usedTokens: used,
               capTokens: cap,
               at: now().toISOString(),
@@ -182,7 +189,7 @@ export function createBudgetGuard(options: {
       throw new BudgetExceededError(feature, used, cap)
     },
     record(feature, usage) {
-      const tokens = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0)
+      const tokens = countable(usage?.inputTokens) + countable(usage?.outputTokens)
       const key = `${period()}|${featureKey(feature)}`
       spent.set(key, (spent.get(key) ?? 0) + tokens)
     },

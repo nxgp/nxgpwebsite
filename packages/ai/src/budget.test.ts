@@ -11,9 +11,10 @@ import {
   loadBudgetConfig,
   unrecognizedBudgetVars,
 } from './budget'
+import { createGatewayModelClient } from './model'
 import { AiTimeoutError, runFeature, type AiRuntime, type FeatureDefinition } from './run-feature'
 import { createAiRuntime } from './runtime'
-import { fakeModelClient } from './test/fakes'
+import { fakeModelClient, scriptedModel } from './test/fakes'
 
 const feature: FeatureDefinition<{ answer: string }> = {
   name: 'resume-parse',
@@ -253,6 +254,55 @@ describe('tokens from failed calls', () => {
   })
 })
 
+describe('the day a budget belongs to', () => {
+  it('names the day that ran out, also when the clock passes midnight during the check', async () => {
+    const alerts = createInMemoryAlertSink()
+    const times = ['2026-12-06T23:59:59.998Z', '2026-12-06T23:59:59.999Z']
+    const guard = createBudgetGuard({
+      config: { defaultCapTokens: 10, featureCapTokens: {} },
+      alerts,
+      now: () => new Date(times.shift() ?? '2026-12-07T00:00:00.000Z'),
+    })
+    guard.record('demo', { inputTokens: 10 })
+
+    await expect(guard.check('demo')).rejects.toThrow(BudgetExceededError)
+
+    expect(alerts.alerts[0]?.period).toBe('2026-12-06')
+  })
+})
+
+describe('tokens of an answer that was cut off', () => {
+  it('count toward the cap even when the model returned no text', async () => {
+    // The scripted model reports 120 + 45 tokens. Thinking can use up the whole cap.
+    const { runtime } = setup({ AI_BUDGET_DEFAULT_TOKENS_PER_DAY: '165' })
+    const model = scriptedModel(null, { text: '', finishReason: 'length' })
+    runtime.modelClient = createGatewayModelClient({ apiKey: undefined, resolveModel: () => model })
+
+    await expect(runFeature(runtime, feature, request)).rejects.toThrow(/finish reason: length/)
+    await expect(runFeature(runtime, feature, request)).rejects.toThrow(BudgetExceededError)
+    expect(model.doGenerateCalls).toHaveLength(1)
+  })
+})
+
+describe('usage a budget cannot count', () => {
+  it.each([
+    ['NaN', { inputTokens: Number.NaN, outputTokens: 5 }],
+    ['negative', { inputTokens: -1_000, outputTokens: 5 }],
+    ['infinite', { inputTokens: Number.POSITIVE_INFINITY, outputTokens: 5 }],
+  ])('ignores a count that is %s and keeps counting the rest', async (_, usage) => {
+    const guard = createBudgetGuard({
+      config: { defaultCapTokens: 10, featureCapTokens: {} },
+      alerts: createInMemoryAlertSink(),
+    })
+
+    guard.record('demo', usage)
+    await expect(guard.check('demo')).resolves.toBeUndefined()
+
+    guard.record('demo', { inputTokens: 5 })
+    await expect(guard.check('demo')).rejects.toThrow(/10 of 10 tokens/)
+  })
+})
+
 describe('featureKey', () => {
   it('maps differently written names of one feature to one key', () => {
     expect(featureKey('resume-parse')).toBe('RESUME_PARSE')
@@ -423,6 +473,14 @@ describe('startup log of the budget caps', () => {
     expect(lines.warn[0]).toContain('ai_budget_resume_parse_tokens_per_day is not a budget variable')
     expect(lines.info[0]).toContain('no caps set')
   })
+
+  it.each(['AI_BUDGET_RESUME__PARSE_TOKENS_PER_DAY', 'AI_BUDGET_1ST_TOKENS_PER_DAY'])(
+    'warns about %s, which no feature name can match',
+    (name) => {
+      expect(unrecognizedBudgetVars({ [name]: '5' })).toEqual([name])
+      expect(loadBudgetConfig({ [name]: '5' }).featureCapTokens).toEqual({})
+    },
+  )
 
   it('lists unrecognised budget variables in a stable order', () => {
     expect(

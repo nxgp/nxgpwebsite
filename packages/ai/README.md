@@ -114,13 +114,16 @@ misspelled key. Check the log after changing caps: a cap the runtime did not pic
 up means that feature has no cap.
 
 **Which tokens count.** Successful calls, calls whose answer fails validation, and
-failed calls whose error carries usage (`NoObjectGeneratedError` does) are counted,
-and the usage is written to the failed call's log record. A call that **times out**
-has no usage, so its tokens are **not** counted, even if the provider bills them.
+failed calls whose error carries usage (`AiModelError` does when the model answered,
+even with an empty or refused answer) are counted, and the usage is written to the
+failed call's log record. A call that **times out** has no usage, so its tokens are
+**not** counted, even if the provider bills them.
 
-**Singleton.** Call `createAiRuntime` once per process and keep it at module level.
-Each runtime has its own in-memory counter, so a runtime built per request starts at
-zero every time and the cap does not hold.
+**Singleton.** Keep one runtime per process on `globalThis`, as in the example at the
+top. Each runtime has its own in-memory counter, so a runtime built per request starts
+at zero every time and the cap does not hold. A module-level constant is not enough in
+Next.js: pages and route handlers load their own copy of a module, so each would count
+on its own.
 
 **Instances.** The counter is in process memory: a restart resets it, and it is not
 shared across Vercel instances, so it does not enforce the cap across instances. A
@@ -143,6 +146,7 @@ in env and is never logged. It must stay short and failure-tolerant: the budget
 guard already limits the wait to a few seconds and logs a failed send instead of
 failing the call. If it moves into a package, add only that path to the allowlist in
 `src/guardrails.test.ts`. The location is a proposal and needs the lead's sign-off.
+
 ## Guardrails
 
 Nothing here records an adverse decision about a person, approves a profile, or sends
