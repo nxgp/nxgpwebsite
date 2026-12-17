@@ -172,25 +172,63 @@ const HANDLES = [
  */
 const MISSING_SPACE = /\.(?=(?:Also|And|As|At|I|It|Led|My|Now|Since|Thanks|The|Then|This|We)(?![\p{L}\p{N}]))/gu
 
+/** "12/2019", "15.01.2024" or "2019-01", only ever removed as a range of two. */
+const RANGE_END = '(?:(?:\\d\\d?[-./])?\\d\\d?[-./](?:19|20)\\d\\d|(?:19|20)\\d\\d[-./](?:0[1-9]|1[0-2]))'
 /** Dates and year ranges are digits with separators too. */
-const DATES = /(?<!\d)(?:(?:19|20)\d\d[-/.]\d\d?[-/.]\d\d?(?: \d\d?:\d\d)?|(?:19|20)\d\d ?[-–/] ?(?:19|20)\d\d|(?<!\d[ .()/-]{0,3})(?:19|20)\d\d\. )/g
+const DATES = new RegExp(
+  [
+    // "12/2019 - 06/2023". One "03/2012" alone can be the start of a phone number.
+    `(?<!\\d)${RANGE_END} ?[-–] ?${RANGE_END}(?!\\d)`,
+    // "2024-01-15", "2024-01-15 10:30"
+    '(?<!\\d)(?:19|20)\\d\\d[-/.]\\d\\d?[-/.]\\d\\d?(?: \\d\\d?:\\d\\d)?',
+    // "2019 - 2023", but not the end of "415 555 2010 - 2015"
+    '(?<!\\d|\\d{3}[ .()/-]{1,3}\\d{3}[ .)/-]{1,3})(?:19|20)\\d\\d ?[-–/] ?(?:19|20)\\d\\d(?!\\d)',
+    // "in 2020. 1500000 downloads"
+    '(?<!\\d[ .()/-]{0,3})(?:19|20)\\d\\d\\. ',
+  ].join('|'),
+  'g',
+)
+/** "$50", "$1 200 000". The number after "$50 415-555-0100" is not part of the amount. */
+const AMOUNTS = /[$€£₹] ?(?:\d{1,3}(?: \d{3})+(?! ?\d|[-./]\d{3}[-./]|-\d{4})|\d+(?:\.\d+)*)/g
+/** A long dash typed for "-" in "415–555–0100" or "555–0100". In other shapes it is a range. */
+const LONG_DASH = /(?<=(?<!\d)\d{3})[\p{Pd}\u2212](?=\d{4}(?!\d)|\d{3}[\p{Pd}\u2212]\d{4}(?!\d))/gu
 
 /** Digits with the separators people put in phone numbers. */
 const NUMBER_RUN = /(?<![\d+])\+?\(?\d(?:[ .()/-]{0,3}\d)*/g
 const IP_ADDRESS = /^(?:\d{1,3}\.){3}\d{1,3}$/
 const DECIMAL = /^\d+\.\d+$/
-const CURRENCY_BEFORE = /[$€£₹] ?$/
+/** Machine addresses inside a longer run; "06.12.34.56.78" is a phone number. */
+const IP_IN_RUN = /(?<!\d\.?)(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)/
+
+/** With a country code 8 digits are enough; without one, ask for 10. */
+const isPhoneLength = (digits: number, hasCountryCode: boolean) =>
+  digits <= 15 && digits >= (hasCountryCode ? 8 : 10)
+
+/**
+ * Two phone numbers side by side read as one run that is too long for either. Any
+ * neighbouring groups of digits in it that add up to a phone number count as one,
+ * so "(415) 555-1234 (916) 555-9876" is found wherever the first number ends.
+ */
+function holdsPhone(run: string): boolean {
+  const groups = run.match(/\d+/g) ?? []
+  return groups.some((_, start) => {
+    let digits = 0
+    for (let end = start; end < groups.length && digits <= 15; end++) {
+      digits += groups[end].length
+      if (isPhoneLength(digits, start === 0 && run.startsWith('+'))) return true
+    }
+    return false
+  })
+}
 
 function hasPhone(raw: string): boolean {
-  const text = raw.replace(DATES, ' | ')
-  return [...text.matchAll(NUMBER_RUN)].some((match) => {
-    const [run] = match
-    // Machine addresses, decimals and amounts of money are not phone numbers.
+  const text = raw.replace(LONG_DASH, '-').replace(DATES, ' | ').replace(AMOUNTS, ' | ')
+  return [...text.matchAll(NUMBER_RUN)].some(([run]) => {
+    // Machine addresses and decimals are not phone numbers.
     if (IP_ADDRESS.test(run) || DECIMAL.test(run)) return false
-    if (CURRENCY_BEFORE.test(text.slice(Math.max(0, match.index - 2), match.index))) return false
     const digits = run.replace(/\D/g, '').length
-    // With a country code 8 digits are enough; without one, ask for 10.
-    return digits <= 15 && digits >= (run.startsWith('+') ? 8 : 10)
+    if (digits > 15) return run.split(IP_IN_RUN).some(holdsPhone)
+    return isPhoneLength(digits, run.startsWith('+'))
   })
 }
 
