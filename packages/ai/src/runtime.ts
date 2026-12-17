@@ -32,7 +32,7 @@ export interface RuntimeLogger {
  * Throws when AI_GATEWAY_API_KEY is not set, so do not call it while a module loads:
  * `next build` loads every route, and CI has no key.
  *
- * At startup it logs the budget caps in force and warns about any `AI_BUDGET_*`
+ * When built, it logs the budget caps in force and warns about any `AI_BUDGET_*`
  * variable it does not recognise, so a mistyped name does not silently mean no cap.
  */
 export function createAiRuntime(options: {
