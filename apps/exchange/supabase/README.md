@@ -154,6 +154,11 @@ not a business event.
   here, `service_role` included. An action ending in `.insert`, `.update` or
   `.delete`, an action whose first word is the name of a table in `public`, or
   a subject type that is a table name gets 22023.
+- App entries use singular subject types (for example `organization`,
+  `application`), because table names are reserved for the row trigger's
+  entries. Adding a public table whose name matches an existing app action's
+  first word or subject type would make those writes fail, so pick table names
+  accordingly.
 - The action is dotted lowercase words (`ai.resume_parse.prefill_suggested`),
   at most 100 characters. Subject type and subject id come together or not at
   all. Metadata is a JSON object up to 64 KiB.

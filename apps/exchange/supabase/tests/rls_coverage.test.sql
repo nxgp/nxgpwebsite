@@ -94,17 +94,18 @@ select is_empty(
 );
 
 -- A source match, not a proof: the behavioural proof is in service_writes.test.sql.
--- write_audit_entry is the one exception, because an audit entry is not a business event.
+-- write_audit_entry, matched by its exact signature, is the one exception, because an
+-- audit entry is not a business event. An overload of it is not exempt.
 select is_empty(
   $$ select p.oid::regprocedure::text from pg_proc p
      where p.pronamespace = 'public'::regnamespace
        and p.prokind = 'f'
        and p.provolatile = 'v'
-       and p.proname <> 'write_audit_entry'
+       and p.oid <> 'public.write_audit_entry(text,text,text,jsonb,text,text,text)'::regprocedure
        and has_function_privilege('authenticated', p.oid, 'EXECUTE')
        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
        and p.prosrc !~ 'app\.emit_event[[:space:]]*\(' $$,
-  'every volatile function in public that authenticated can run, except write_audit_entry, calls app.emit_event'
+  'every volatile function in public that authenticated can run, except the write_audit_entry signature, calls app.emit_event'
 );
 
 -- service_role is the relay and the jobs. It never edits the audit log, and it
