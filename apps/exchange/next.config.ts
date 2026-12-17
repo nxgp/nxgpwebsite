@@ -4,6 +4,8 @@ import type { NextConfig } from 'next'
 // route and asset lives under /exchange.
 const nextConfig: NextConfig = {
   basePath: '/exchange',
+  // @nxgp/ui ships TypeScript source.
+  transpilePackages: ['@nxgp/ui'],
   async headers() {
     return [
       {

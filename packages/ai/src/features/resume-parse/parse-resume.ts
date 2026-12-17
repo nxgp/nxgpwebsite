@@ -19,7 +19,10 @@ export interface GithubProfile {
   repos: { name: string; description: string | null; language: string | null }[]
 }
 
-/** Reads a public GitHub profile. Optional: résumé parsing works without it. */
+/**
+ * Reads a public GitHub profile. Optional: résumé parsing works without it, also when
+ * it fails. The job waits for it, so an implementation needs its own time limit.
+ */
 export interface GithubReader {
   getProfile(username: string): Promise<GithubProfile | null>
 }
@@ -83,7 +86,7 @@ export async function parseResumeJob(
 
   let github: GithubProfile | null = null
   if (job.githubUsername && deps.github) {
-    github = await deps.github.getProfile(job.githubUsername)
+    github = await readGithub(deps.github, job.githubUsername, job.applicationId)
     if (github) {
       content.push({
         type: 'text',
@@ -121,6 +124,22 @@ export async function parseResumeJob(
   return { prefill: output, callId }
 }
 
+/** GitHub only adds to the résumé, so an outage or rate limit there does not fail the job. */
+async function readGithub(
+  reader: GithubReader,
+  username: string,
+  applicationId: string,
+): Promise<GithubProfile | null> {
+  try {
+    return await reader.getProfile(username)
+  } catch (error) {
+    // Only the message: an HTTP client's error can carry the request and its token.
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`Parsing the résumé of ${applicationId} without GitHub, which failed: ${message}`)
+    return null
+  }
+}
+
 type Resume =
   | { mediaType: typeof PDF; bytes: Uint8Array }
   | { mediaType: typeof TEXT; bytes: Uint8Array; text: string }
@@ -151,20 +170,24 @@ function readResume(file: { bytes: Uint8Array; mediaType: string }): Resume {
     }
     return { mediaType, bytes: file.bytes }
   }
+  let text: string
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes)
-    return { mediaType, bytes: file.bytes, text }
+    text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes)
   } catch {
     throw new Error('The résumé file is labelled plain text but is not valid UTF-8 text.')
   }
+  // Given nothing to read, a model may make a person up.
+  if (!/[\p{L}\p{N}]/u.test(text)) throw new Error('The résumé file has no text in it.')
+  return { mediaType, bytes: file.bytes, text }
 }
 
 /**
  * Wraps untrusted material in a tag the model is told to treat as data. A closing
- * tag inside the material is defused so it cannot end the block early.
+ * tag inside the material is defused so it cannot end the block early, whatever
+ * follows the name: "</resume>", "</ resume x>" and "</resume" alike.
  */
 function fence(tag: 'resume' | 'github', material: string): string {
-  const safe = material.replace(/<\s*\/\s*(resume|github)\s*>/gi, '<\\/$1>')
+  const safe = material.replace(/<(\s*\/\s*(?:resume|github))/gi, '<\\$1')
   return `<${tag}>\n${safe}\n</${tag}>`
 }
 

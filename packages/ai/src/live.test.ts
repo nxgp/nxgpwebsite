@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createInMemoryAuditSink } from './audit'
 import { loadAiConfig } from './config'
 import { parseResumeJob } from './features/resume-parse/parse-resume'
@@ -37,10 +37,13 @@ describe.skipIf(!config)('live: résumé parsing shows up in Langfuse', () => {
         actor: { type: 'system', id: 'job:live-test' },
       },
     )
+    // A failed export is reported, not thrown, so look for the report.
+    const reported = vi.spyOn(console, 'error')
     await tracing.forceFlush()
     await tracing.shutdown()
 
     expect(tracing.enabled).toBe(true)
+    expect(reported).not.toHaveBeenCalled()
     expect(result.prefill.fullName?.value).toContain('Jane')
     console.log(`Look in Langfuse for trace "resume-parse" with aiCallId ${result.callId}`)
   }, 60_000)

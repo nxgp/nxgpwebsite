@@ -113,6 +113,10 @@
   --color-muted: var(--color-ink-faint);
   --color-ops: var(--color-rail);
 
+  /* Input boundaries (Field). Cool grey: 3.46:1 on surface, 3.40:1 on bg, meeting the 3:1 of WCAG 1.4.11.
+     Under 3:1 on wash, so keep inputs off wash fills. */
+  --color-border-input: #868a93;
+
   /* status pairs (text on fill); always shown with a word */
   --color-status-ok: #17733a;
   --color-status-ok-fill: #e7f8ec;
@@ -163,6 +167,8 @@
   --line-width: 1px;
   --focus-ring-width: 2px;
   --focus-ring-color: var(--color-accent);
+  /* peri, because accent is about 2.1:1 on navy and 2.3:1 on black, under the 3:1 a focus indicator needs */
+  --focus-ring-color-on-dark: var(--color-peri);
   --spacing-touch: 44px;
 }
 
@@ -194,4 +200,10 @@
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: 2px;
   }
+}
+
+/* Set on a dark surface (navy or Nx Ops black sidebar, any navy panel). Custom properties
+   inherit, so every focus-ring inside it, and the element itself, takes the peri ring. */
+@utility focus-ring-on-dark {
+  --focus-ring-color: var(--focus-ring-color-on-dark);
 }

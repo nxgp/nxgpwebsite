@@ -23,11 +23,14 @@ export interface RuntimeLogger {
  * replace the Vercel AI Gateway client, for tests. Per-feature budgets come from
  * the environment; alertSink receives over-budget alerts (console stub by default).
  *
- * Call this ONCE per process and keep the result at module level. Each runtime
- * owns its own in-memory spend counter, so a runtime built per request or per job
- * starts every time at zero and the cap never holds. Even then the counter is not
- * shared across server instances (for example on Vercel); a shared counter is a
- * follow-up, and a Gateway budget is the hard backstop.
+ * Call this ONCE per process, on first use, and keep the result on `globalThis` (see
+ * the README). Each runtime owns its own in-memory spend counter, so a runtime built
+ * per request or per job starts every time at zero and the cap never holds. Even then
+ * the counter is not shared across server instances (for example on Vercel); a shared
+ * counter is a follow-up, and a Gateway budget is the hard backstop.
+ *
+ * Throws when AI_GATEWAY_API_KEY is not set, so do not call it while a module loads:
+ * `next build` loads every route, and CI has no key.
  *
  * At startup it logs the budget caps in force and warns about any `AI_BUDGET_*`
  * variable it does not recognise, so a mistyped name does not silently mean no cap.

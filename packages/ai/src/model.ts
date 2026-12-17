@@ -1,6 +1,6 @@
 import 'server-only'
 import { OpenTelemetry } from '@ai-sdk/otel'
-import { createGateway, generateText, Output, type LanguageModel } from 'ai'
+import { createGateway, generateText, Output, RetryError, type LanguageModel } from 'ai'
 import type { z } from 'zod'
 import { traceAttributes, type TraceMeta } from './tracing'
 
@@ -40,6 +40,36 @@ export interface ModelClient {
   generate(request: ModelRequest): Promise<ModelResult>
 }
 
+/**
+ * A model call that failed, without the content. The AI SDK's own errors carry the
+ * full answer or the full request, so anyone who logs one whole (Next.js does, for
+ * an error nobody catches) would write a résumé to the server log. This keeps only
+ * what is safe to log, so it has no `cause` on purpose.
+ */
+export class AiModelError extends Error {
+  /** Tokens the call spent, when the model answered at all. */
+  readonly usage?: ModelResult['usage']
+  readonly finishReason?: string
+  /** HTTP status from the provider, when it refused the call. */
+  readonly statusCode?: number
+
+  constructor(error: unknown, result?: { usage: ModelResult['usage']; finishReason: string }) {
+    const { usage, finishReason } = (result ?? error ?? {}) as Partial<AiModelError>
+    const source = RetryError.isInstance(error) ? error.lastError : error
+    const { statusCode } = (source ?? {}) as Partial<AiModelError>
+    const message = error instanceof Error ? error.message : 'The model call failed.'
+    // "length" is an answer cut off at maxOutputTokens, "content-filter" a refused one.
+    const reason = finishReason && finishReason !== 'stop' ? ` (finish reason: ${finishReason})` : ''
+    super(message + reason)
+    this.name = 'AiModelError'
+    if (usage) {
+      this.usage = { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }
+    }
+    this.finishReason = finishReason
+    this.statusCode = statusCode
+  }
+}
+
 export interface GatewayModelClientOptions {
   apiKey: string | undefined
   /** Swap the model lookup, for tests. Defaults to the Vercel AI Gateway. */
@@ -75,9 +105,18 @@ export function createGatewayModelClient(options: GatewayModelClientOptions): Mo
             new OpenTelemetry({ enrichSpan: () => traceAttributes(request.trace) }),
           ],
         },
+      }).catch((error: unknown) => {
+        throw new AiModelError(error)
       })
+      let output: unknown
+      try {
+        // Reading it throws when the model returned nothing usable.
+        output = result.output
+      } catch (error) {
+        throw new AiModelError(error, result)
+      }
       return {
-        output: result.output,
+        output,
         usage: {
           inputTokens: result.usage.inputTokens,
           outputTokens: result.usage.outputTokens,
