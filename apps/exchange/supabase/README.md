@@ -146,8 +146,14 @@ not a business event.
 
 - A signed-in user can only write as themselves, and only for an organization
   they belong to. A system actor or another user's id gets 42501.
-- `service_role` can name a system actor, or an existing user.
+- `service_role` can name a system actor, or an existing user. It can't run
+  `create_organization`, `rename_organization` or `update_my_name`; those are
+  for signed-in users only.
 - `anon` can't call it.
+- Row-change entries come only from the row trigger, so nobody can forge one
+  here, `service_role` included. An action ending in `.insert`, `.update` or
+  `.delete`, an action whose first word is the name of a table in `public`, or
+  a subject type that is a table name gets 22023.
 - The action is dotted lowercase words (`ai.resume_parse.prefill_suggested`),
   at most 100 characters. Subject type and subject id come together or not at
   all. Metadata is a JSON object up to 64 KiB.

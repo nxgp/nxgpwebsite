@@ -5,7 +5,7 @@
 -- for them. Each check selects by subject, actor or action, never counts all rows.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(70);
+select plan(71);
 \ir _fixtures.psql
 
 -- A throwaway function so the test can ask who the actor would be from any role.
@@ -208,6 +208,14 @@ select results_eq(
   $$ values ('setting-job'::text) $$,
   'when both are given, the app.job setting wins over the header'
 );
+
+-- An empty header counts as no job, like an empty setting.
+set local role service_role;
+select set_config('app.job', '', true);
+select set_config('request.headers', '{"x-nxgp-job":""}', true);
+select is(public.tmp_who(), 'system:service_role', 'service_role with an empty x-nxgp-job header is the system actor "service_role"');
+select set_config('request.headers', '', true);
+reset role;
 
 -- Bad job names are refused before anything is written.
 set local role service_role;

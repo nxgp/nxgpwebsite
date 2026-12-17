@@ -133,6 +133,27 @@ describe('listOrgAuditEntries', () => {
     expect(limit).toHaveBeenCalledWith(5)
   })
 
+  it('accepts the limits at both ends of the range', async () => {
+    const { db, limit } = fakeQueryDb({ data: [], error: null })
+    await listOrgAuditEntries(db, ORG, { limit: 1 })
+    await listOrgAuditEntries(db, ORG, { limit: 200 })
+    expect(limit).toHaveBeenNthCalledWith(1, 1)
+    expect(limit).toHaveBeenNthCalledWith(2, 200)
+  })
+
+  it.each([
+    ['zero', 0],
+    ['negative', -1],
+    ['over 200', 201],
+    ['a fraction', 1.5],
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+  ])('refuses a limit that is %s without calling the database', async (_name, value) => {
+    const { db, from } = fakeQueryDb({ data: [], error: null })
+    await expect(listOrgAuditEntries(db, ORG, { limit: value })).rejects.toMatchObject({ code: 'invalid' })
+    expect(from).not.toHaveBeenCalled()
+  })
+
   it('turns a query error into a ServiceError', async () => {
     const { db } = fakeQueryDb({ data: null, error: { code: '42501', message: 'permission denied' } })
     await expect(listOrgAuditEntries(db, ORG)).rejects.toMatchObject({ code: 'forbidden' })

@@ -6,7 +6,7 @@
 -- is the forced failures and the savepoint below.)
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(53);
+select plan(59);
 \ir _fixtures.psql
 
 -- ---------------------------------------------------------------------------
@@ -328,6 +328,14 @@ select is((select count(*) from public.domain_events), (select events from basel
   'after rolling back to the savepoint no event remains');
 select is((select count(*) from public.memberships), (select members from baseline),
   'after rolling back to the savepoint no membership remains');
+
+-- These three act for a signed-in user: service_role has no execute on them.
+select ok(not has_function_privilege('service_role', 'public.create_organization(text, public.org_kind)', 'EXECUTE'), 'service_role has no execute on create_organization');
+select ok(not has_function_privilege('service_role', 'public.rename_organization(text, text)', 'EXECUTE'), 'service_role has no execute on rename_organization');
+select ok(not has_function_privilege('service_role', 'public.update_my_name(text)', 'EXECUTE'), 'service_role has no execute on update_my_name');
+select ok(has_function_privilege('authenticated', 'public.create_organization(text, public.org_kind)', 'EXECUTE'), 'authenticated can execute create_organization');
+select ok(has_function_privilege('authenticated', 'public.rename_organization(text, text)', 'EXECUTE'), 'authenticated can execute rename_organization');
+select ok(has_function_privilege('authenticated', 'public.update_my_name(text)', 'EXECUTE'), 'authenticated can execute update_my_name');
 
 select * from finish();
 rollback;

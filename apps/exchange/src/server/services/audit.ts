@@ -7,8 +7,15 @@ import { ServiceError, toServiceError } from './errors'
 // Same rule as the audit_log.action check in the database.
 const ACTION = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/
 
+const MAX_LIST_LIMIT = 200
+
 export type WriteAuditEntryInput = {
-  /** Dotted lowercase words, at most 100 characters, e.g. 'ai.resume_parse.prefill_suggested'. */
+  /**
+   * Dotted lowercase words, at most 100 characters, e.g. 'ai.resume_parse.prefill_suggested'.
+   * The database refuses (22023, `invalid`) an action ending in .insert, .update or
+   * .delete, one whose first word is a table in `public`, and a subject type that is a
+   * table name: those are row-change entries, written only by the row trigger.
+   */
   action: string
   /** What the entry is about. Type and id are given together or not at all. */
   subject?: { type: string; id: string } | null
@@ -32,6 +39,9 @@ export type WriteAuditEntryInput = {
  * The input is deliberately shaped like `AuditInput` in packages/ai
  * ({ actor, action, subject, metadata }, plus an optional `orgId`), so the
  * NXGP-24 `AuditSink` can be a thin adapter over this function.
+ *
+ * It can't write row-change entries (see `action` above); the database refuses them
+ * for every caller.
  *
  * Writing an audit entry emits no domain event: it is the one write in
  * `public` that doesn't (an audit entry is not a business event).
@@ -59,12 +69,18 @@ export async function writeAuditEntry(db: Db, input: WriteAuditEntryInput): Prom
 /**
  * An organization's audit entries, newest first. RLS limits this to entries of
  * organizations the caller belongs to: for anyone else the list is empty.
+ * `limit` is a whole number from 1 to 200 (default 50), else `invalid`.
  */
 export async function listOrgAuditEntries(
   db: Db,
   orgId: OrganizationId,
   { limit = 50 }: { limit?: number } = {},
 ): Promise<AuditEntry[]> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST_LIMIT) {
+    throw new ServiceError('invalid', {
+      message: `Limit must be a whole number from 1 to ${MAX_LIST_LIMIT}.`,
+    })
+  }
   const { data, error, status } = await db
     .from('audit_log')
     .select('*')

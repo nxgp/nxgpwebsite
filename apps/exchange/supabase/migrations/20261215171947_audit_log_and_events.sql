@@ -53,7 +53,7 @@ begin
   end if;
   v_job := coalesce(
     nullif(current_setting('app.job', true), ''),
-    nullif(current_setting('request.headers', true), '')::jsonb ->> 'x-nxgp-job'
+    nullif(nullif(current_setting('request.headers', true), '')::jsonb ->> 'x-nxgp-job', '')
   );
   if v_job is not null and v_job !~ '^[a-z][a-z0-9_.:-]{0,63}$' then
     raise exception 'invalid job name' using errcode = '22023';
@@ -271,6 +271,20 @@ declare
   v_id text;
   v_new text;
 begin
+  -- Row-change entries ('<table>.insert|update|delete' about a table's row) come
+  -- only from app.audit_row_change(). Refuse any app entry that could pass for
+  -- one, for every caller: an action ending in .insert, .update or .delete, an
+  -- action that starts with the name of a table in public, or a subject type
+  -- that is one. Read from the catalog, so future tables are covered.
+  if p_action ~ '\.(insert|update|delete)$'
+     or exists (
+       select 1 from pg_catalog.pg_class c
+       where c.relnamespace = 'public'::regnamespace
+         and c.relkind in ('r', 'p')
+         and (c.relname = split_part(p_action, '.', 1) or c.relname = p_subject_type)
+     ) then
+    raise exception 'that action or subject type is reserved for row changes' using errcode = '22023';
+  end if;
   select * into v_actor from app.current_actor();
   if (p_actor_type is null) <> (p_actor_id is null) then
     raise exception 'give both actor type and id, or neither' using errcode = '22023';

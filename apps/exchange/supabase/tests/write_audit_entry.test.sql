@@ -3,7 +3,7 @@
 -- service_role (jobs) can name a system actor or an existing user.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(44);
+select plan(49);
 \ir _fixtures.psql
 
 -- Ana: owner of Org A
@@ -104,6 +104,24 @@ select lives_ok(
   'metadata just under the limit is accepted'
 );
 
+-- Row-change entries come only from the row trigger. Nobody can forge one.
+select throws_ok(
+  $$ select public.write_audit_entry('memberships.delete', 'memberships', 'mem_0000000000000000000000000A', '{}', 'org_0000000000000000000000000A') $$,
+  '22023', null, 'Ana cannot forge a memberships.delete entry'
+);
+select throws_ok(
+  $$ select public.write_audit_entry('organizations.renamed_by_hand', null, null, '{}', 'org_0000000000000000000000000A') $$,
+  '22023', null, 'an action that starts with a table name is refused'
+);
+select throws_ok(
+  $$ select public.write_audit_entry('profile.viewed', 'users', 'usr_0000000000000000000000000A') $$,
+  '22023', null, 'a subject type that is a table name is refused'
+);
+select throws_ok(
+  $$ select public.write_audit_entry('ai.thing.update') $$,
+  '22023', null, 'an action ending in .update is refused whatever comes before it'
+);
+
 -- Members of the organization read it; others do not.
 set local request.jwt.claims to :'cy';
 select is(
@@ -190,6 +208,10 @@ select throws_ok(
 select throws_ok(
   $$ select public.write_audit_entry('batch.ran', null, null, '[]') $$,
   '22023', null, 'service_role is held to the metadata rules too'
+);
+select throws_ok(
+  $$ select public.write_audit_entry('memberships.delete', 'memberships', 'mem_0000000000000000000000000A', '{}', 'org_0000000000000000000000000A') $$,
+  '22023', null, 'service_role cannot forge a row-change entry either'
 );
 select throws_ok(
   $$ update public.audit_log set metadata = '{}' $$,

@@ -126,6 +126,12 @@ grant execute on function public.rename_organization(text, text) to authenticate
 revoke execute on function public.update_my_name(text) from public, anon;
 grant execute on function public.update_my_name(text) to authenticated;
 
+-- These three act for a signed-in user, so service_role has no use for them.
+-- Supabase's default privileges would otherwise leave it with execute.
+revoke execute on function public.create_organization(text, public.org_kind) from service_role;
+revoke execute on function public.rename_organization(text, text) from service_role;
+revoke execute on function public.update_my_name(text) from service_role;
+
 -- ---------------------------------------------------------------------------
 -- Direct renames are gone: the functions above are the only way
 -- ---------------------------------------------------------------------------

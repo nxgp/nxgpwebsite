@@ -77,7 +77,7 @@ select is_empty(
          where t.tgrelid = c.oid
            and t.tgfoid = 'app.audit_row_change'::regproc
            and not t.tgisinternal
-           and t.tgenabled <> 'D'
+           and t.tgenabled in ('O', 'A')
            and (t.tgtype & 95) = 29
        ) $$,
   'every table in public except audit_log and domain_events has an enabled audit trigger for insert, update and delete'
