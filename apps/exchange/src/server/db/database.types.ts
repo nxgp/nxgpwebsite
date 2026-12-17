@@ -5,7 +5,35 @@ export type Database = {
   
   "public": {
           Tables: {
-            "memberships": {
+            "audit_log": {
+                  Row: {
+                    "action": string,"actor_id": string,"actor_type": string,"after": Json | null,"at": string,"auth_uid": string | null,"before": Json | null,"db_role": string,"id": string,"metadata": NonNullable<Json>,"org_id": string | null,"source": string,"subject_id": string | null,"subject_type": string | null,"tx_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id": string,"actor_type": string,"after"?: Json | null,"at"?: string,"auth_uid"?: string | null,"before"?: Json | null,"db_role": string,"id"?: string,"metadata"?: NonNullable<Json>,"org_id"?: string | null,"source": string,"subject_id"?: string | null,"subject_type"?: string | null,"tx_id"?: number
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string,"actor_type"?: string,"after"?: Json | null,"at"?: string,"auth_uid"?: string | null,"before"?: Json | null,"db_role"?: string,"id"?: string,"metadata"?: NonNullable<Json>,"org_id"?: string | null,"source"?: string,"subject_id"?: string | null,"subject_type"?: string | null,"tx_id"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"domain_events": {
+                  Row: {
+                    "actor_id": string,"actor_type": string,"attempts": number,"available_at": string,"id": string,"last_attempt_at": string | null,"last_error": string | null,"occurred_at": string,"org_id": string | null,"payload": NonNullable<Json>,"published_at": string | null,"status": Database["public"]['Enums']["event_status"],"subject_id": string,"subject_type": string,"tx_id": number,"type": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id": string,"actor_type": string,"attempts"?: number,"available_at"?: string,"id"?: string,"last_attempt_at"?: string | null,"last_error"?: string | null,"occurred_at"?: string,"org_id"?: string | null,"payload"?: NonNullable<Json>,"published_at"?: string | null,"status"?: Database["public"]['Enums']["event_status"],"subject_id": string,"subject_type": string,"tx_id"?: number,"type": string,"version"?: number
+                  }
+                  Update: {
+                    "actor_id"?: string,"actor_type"?: string,"attempts"?: number,"available_at"?: string,"id"?: string,"last_attempt_at"?: string | null,"last_error"?: string | null,"occurred_at"?: string,"org_id"?: string | null,"payload"?: NonNullable<Json>,"published_at"?: string | null,"status"?: Database["public"]['Enums']["event_status"],"subject_id"?: string,"subject_type"?: string,"tx_id"?: number,"type"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"memberships": {
                   Row: {
                     "created_at": string,"id": string,"org_id": string,"role": Database["public"]['Enums']["membership_role"],"updated_at": string,"user_id": string
                   }
@@ -78,10 +106,42 @@ isOneToOne: false
         to: "organizations"
         isOneToOne: true
         isSetofReturn: false
-      } }
+      } },
+"rename_organization":
+{ Args: { "p_name": string,"p_org": string }; Returns: {
+              "created_at": string,
+"id": string,
+"kind": Database["public"]['Enums']["org_kind"],
+"name": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "organizations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"update_my_name":
+{ Args: { "p_name": string }; Returns: {
+              "auth_user_id": string | null,
+"created_at": string,
+"email": string,
+"id": string,
+"name": string | null,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "users"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"write_audit_entry":
+{ Args: { "p_action": string,"p_actor_id"?: string,"p_actor_type"?: string,"p_metadata"?: Json,"p_org_id"?: string,"p_subject_id"?: string,"p_subject_type"?: string }; Returns: string
+                           }
           }
           Enums: {
-            "membership_role": "owner"|"approver"|"member"|"finance","org_kind": "buyer"|"publisher"|"studio"|"nxgp"
+            "event_status": "pending"|"processing"|"published"|"dead","membership_role": "owner"|"approver"|"member"|"finance","org_kind": "buyer"|"publisher"|"studio"|"nxgp"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -197,7 +257,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "membership_role": ["owner", "approver", "member", "finance"],"org_kind": ["buyer", "publisher", "studio", "nxgp"]
+            "event_status": ["pending", "processing", "published", "dead"],"membership_role": ["owner", "approver", "member", "finance"],"org_kind": ["buyer", "publisher", "studio", "nxgp"]
           }
         }
 } as const

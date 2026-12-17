@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next'
 
-// Served at nxgp.io/exchange through a rewrite on the marketing site, so every
-// route and asset lives under /exchange.
+// Served at nxgp.io/exchange through Vercel microfrontends: apps/web/microfrontends.json sends
+// /exchange and /exchange/:path* to this project, so every route and asset lives under /exchange.
 const nextConfig: NextConfig = {
   basePath: '/exchange',
   // @nxgp/ui ships TypeScript source.

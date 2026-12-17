@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Database } from '../db/database.types'
 import type { Db } from '../db/types'
 import { isId } from '../ids'
-import { createOrganization, listMyOrganizations } from './organizations'
+import { createOrganization, listMyOrganizations, renameOrganization } from './organizations'
 
 const url = process.env.SUPABASE_TEST_URL ?? ''
 const publishableKey = process.env.SUPABASE_TEST_PUBLISHABLE_KEY ?? ''
@@ -94,13 +94,26 @@ describe('organizations service on a real database', () => {
     const [anaOrg] = await listMyOrganizations(ana)
     const [benOrg] = await listMyOrganizations(ben)
 
-    const denied = await ana.from('organizations').update({ name: 'Taken' }).eq('id', benOrg!.id).select('id')
-    expect(denied.data).toEqual([])
-    const allowed = await ana.from('organizations').update({ name: `Ana Renamed ${run}` }).eq('id', anaOrg!.id).select('name')
-    expect(allowed.data).toEqual([{ name: `Ana Renamed ${run}` }])
+    // Not an owner of Ben's org, and an org that doesn't exist, are both refused.
+    await expect(renameOrganization(ana, { id: benOrg!.id, name: 'Taken' })).rejects.toMatchObject({ code: 'forbidden' })
+    await expect(
+      renameOrganization(ana, { id: 'org_00000000000000000000000000', name: 'Nobody' }),
+    ).rejects.toMatchObject({ code: 'forbidden' })
+
+    const renamed = await renameOrganization(ana, { id: anaOrg!.id, name: `  Ana Renamed ${run} ` })
+    expect(renamed).toMatchObject({ id: anaOrg!.id, name: `Ana Renamed ${run}` })
+    expect((await listMyOrganizations(ana)).map((o) => o.name)).toEqual([`Ana Renamed ${run}`])
 
     const { data: benStill } = await admin.from('organizations').select('name').eq('id', benOrg!.id).single()
     expect(benStill?.name).toBe(`Ben Co ${run}`)
+  })
+
+  it('has no direct update on organizations: renames go through renameOrganization', async () => {
+    const [anaOrg] = await listMyOrganizations(ana)
+    const direct = await ana.from('organizations').update({ name: 'Direct' }).eq('id', anaOrg!.id).select('id')
+    expect(direct.error?.code).toBe('42501')
+    const { data: still } = await admin.from('organizations').select('name').eq('id', anaOrg!.id).single()
+    expect(still?.name).toBe(`Ana Renamed ${run}`)
   })
 
   it('refuses kinds other than buyer', async () => {

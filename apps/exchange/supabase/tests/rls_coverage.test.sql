@@ -1,8 +1,9 @@
 -- Schema-wide guards. These cover future tables and functions too: a new
--- table without RLS, or anything granted to anon, fails CI.
+-- table without RLS, anything granted to anon, a table without the audit
+-- trigger, or a write that skips the event fails CI.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(7);
+select plan(14);
 
 select is_empty(
   $$ select c.relname from pg_class c
@@ -63,6 +64,82 @@ select case
     'anon and authenticated have no usage on the pgmq schema'
   )
 end;
+
+-- Every write is audited. Trigger type bits: 1 row, 2 before, 4 insert, 8 delete,
+-- 16 update, 64 instead of. 29 is an AFTER ROW trigger for insert, update and delete.
+select is_empty(
+  $$ select c.relname from pg_class c
+     where c.relnamespace = 'public'::regnamespace
+       and c.relkind in ('r', 'p')
+       and c.relname not in ('audit_log', 'domain_events')
+       and not exists (
+         select 1 from pg_trigger t
+         where t.tgrelid = c.oid
+           and t.tgfoid = 'app.audit_row_change'::regproc
+           and not t.tgisinternal
+           and t.tgenabled <> 'D'
+           and (t.tgtype & 95) = 29
+       ) $$,
+  'every table in public except audit_log and domain_events has an enabled audit trigger for insert, update and delete'
+);
+
+-- Every write is a function. A signed-in user changes data only by calling one.
+select is_empty(
+  $$ select c.relname from pg_class c
+     where c.relnamespace = 'public'::regnamespace
+       and c.relkind in ('r', 'p', 'v', 'm', 'f')
+       and (has_table_privilege('authenticated', c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+            or has_any_column_privilege('authenticated', c.oid, 'INSERT, UPDATE')) $$,
+  'authenticated has no insert, update, delete or truncate on any table in public, column grants included'
+);
+
+-- A source match, not a proof: the behavioural proof is in service_writes.test.sql.
+-- write_audit_entry is the one exception, because an audit entry is not a business event.
+select is_empty(
+  $$ select p.oid::regprocedure::text from pg_proc p
+     where p.pronamespace = 'public'::regnamespace
+       and p.prokind = 'f'
+       and p.provolatile = 'v'
+       and p.proname <> 'write_audit_entry'
+       and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+       and p.prosrc !~ 'app\.emit_event[[:space:]]*\(' $$,
+  'every volatile function in public that authenticated can run, except write_audit_entry, calls app.emit_event'
+);
+
+-- service_role is the relay and the jobs. It never edits the audit log, and it
+-- can only move the relay columns of an event.
+select is_empty(
+  $$ select 'audit_log' where has_table_privilege('service_role', 'public.audit_log', 'INSERT, UPDATE, DELETE, TRUNCATE')
+       or has_any_column_privilege('service_role', 'public.audit_log', 'INSERT, UPDATE') $$,
+  'service_role has no insert, update, delete or truncate on audit_log'
+);
+select is_empty(
+  $$ select 'domain_events' where has_table_privilege('service_role', 'public.domain_events', 'INSERT, DELETE, TRUNCATE')
+       or has_any_column_privilege('service_role', 'public.domain_events', 'INSERT') $$,
+  'service_role cannot insert, delete or truncate domain_events'
+);
+select is(
+  (select string_agg(attname::text, ',' order by attname::text) from pg_attribute
+   where attrelid = 'public.domain_events'::regclass and attnum > 0 and not attisdropped
+     and has_column_privilege('service_role', attrelid, attname, 'UPDATE')),
+  'attempts,available_at,last_attempt_at,last_error,published_at,status',
+  'service_role can update only the relay columns of domain_events'
+);
+
+-- Append-only needs the trigger on and firing before update, delete and truncate
+-- for each statement (bits 2 + 8 + 16 + 32 = 58).
+select ok(
+  exists (
+    select 1 from pg_trigger t
+    where t.tgrelid = 'public.audit_log'::regclass
+      and t.tgfoid = 'app.refuse_audit_change'::regproc
+      and not t.tgisinternal
+      and t.tgenabled = 'O'
+      and t.tgtype = 58
+  ),
+  'audit_log has its append-only trigger, enabled, for update, delete and truncate'
+);
 
 select * from finish();
 rollback;
