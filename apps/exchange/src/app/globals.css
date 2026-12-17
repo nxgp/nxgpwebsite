@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import '@nxgp/tokens/theme.css';
+@import '@nxgp/ui/source.css';
 
 /* Poppins 400 and 500, shared with the marketing site. The files are not
    copied: the URL points at apps/web's copy and Next emits it under
