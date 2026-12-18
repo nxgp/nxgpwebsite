@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { metadata } from './layout'
+import { metadata } from '../layout'
 import Home from './page'
 
 describe('Exchange placeholder', () => {
