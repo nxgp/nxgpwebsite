@@ -8,7 +8,9 @@
  *   flag unset: every path under /exchange, nested, API and asset paths
  *               included, answers 404 with no page content and a noindex header.
  *   flag on:    /exchange answers 200 with the page and the three entry points
- *               in the body.
+ *               in the body. Each app shell preview (/exchange/shells/*) answers
+ *               200 with its skip link, main region, nav and Ask Scout, without
+ *               the public entry points; an unknown shell page answers 404.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -31,6 +33,9 @@ const OFF_PATHS = [
   ['GET', '/exchange/talent'],
   ['GET', '/exchange/talent/abc/edit'],
   ['GET', '/exchange/sign-in'],
+  ['GET', '/exchange/shells/client'],
+  ['GET', '/exchange/shells/developer/opportunities'],
+  ['GET', '/exchange/shells/ops?state=error'],
   ['GET', '/exchange/api/health'],
   ['POST', '/exchange/api/briefs'],
 ]
@@ -41,6 +46,16 @@ if (!chunk) {
   process.exit(2)
 }
 OFF_PATHS.push(['GET', `/exchange/_next/static/chunks/${chunk}`])
+
+// The temporary app shell previews (NXGP-20): remove with src/app/shells/ before launch.
+const SHELLS = [
+  { path: '/exchange/shells/client', nav: 'Exchange' },
+  { path: '/exchange/shells/client/new-brief?state=loading', nav: 'Exchange' },
+  { path: '/exchange/shells/developer', nav: 'Developer app' },
+  { path: '/exchange/shells/developer/earnings?state=error', nav: 'Developer app' },
+  { path: '/exchange/shells/ops', nav: 'Nx Ops' },
+  { path: '/exchange/shells/ops/placements', nav: 'Nx Ops' },
+]
 
 const freePort = () =>
   new Promise((resolve, reject) => {
@@ -111,10 +126,32 @@ await withServer('true', async (base) => {
     res.headers.get('x-robots-tag') === 'noindex, nofollow',
     'flag on: GET /exchange is missing X-Robots-Tag',
   )
+
+  for (const { path: p, nav } of SHELLS) {
+    const shell = await fetch(base + p, { redirect: 'manual' })
+    const html = await shell.text()
+    check(shell.status === 200, `flag on: GET ${p} returned ${shell.status}, want 200`)
+    check(html.includes('>Skip to content</a>'), `flag on: GET ${p} has no skip link`)
+    check(html.includes('<main id="content" tabindex="-1"'), `flag on: GET ${p} has no main#content`)
+    check(html.includes(`aria-label="${nav}"`), `flag on: GET ${p} has no "${nav}" nav`)
+    check(html.includes('Ask Scout'), `flag on: GET ${p} has no Ask Scout launcher`)
+    check(!html.includes('>Apply as a developer</a>'), `flag on: GET ${p} shows the public entry points`)
+    check(
+      shell.headers.get('x-robots-tag') === 'noindex, nofollow',
+      `flag on: GET ${p} is missing X-Robots-Tag`,
+    )
+  }
+  for (const p of ['/exchange/shells/developer/not-a-page', '/exchange/shells/ops/new-brief', '/exchange/shells/nope']) {
+    const missing = await fetch(base + p, { redirect: 'manual' })
+    await missing.text()
+    check(missing.status === 404, `flag on: GET ${p} returned ${missing.status}, want 404`)
+  }
 })
 
 if (failures.length) {
   console.error(`check-flag: FAIL\n  ${failures.join('\n  ')}`)
   process.exit(1)
 }
-console.log(`check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points`)
+console.log(
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points and ${SHELLS.length} shell pages`,
+)

@@ -46,6 +46,11 @@ the Vercel project; if the project gets a different name, rename the key in
 `microfrontends.json` and in `apps/web/scripts/check-microfrontends.mjs`. Check the routing with
 `pnpm --filter nxgp-web run check:microfrontends`.
 
+**App shell previews.** With the flag on, `/exchange/shells/client`, `/exchange/shells/developer`
+and `/exchange/shells/ops` show the three app shells with placeholder pages; add `?state=loading` or
+`?state=error` to see those states. They are temporary: flag-gated and noindex like every Exchange
+path, and removed before launch, once the shells are mounted on their real routes.
+
 Locally, copy each app's `.env.example` to `.env.local`. Check builds with
 `pnpm --filter nxgp-web run check:exchange -- --expect=off|on` and
 `pnpm --filter exchange run check:flag`.
