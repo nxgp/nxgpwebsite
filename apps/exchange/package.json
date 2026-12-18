@@ -10,14 +10,27 @@
     "lint": "oxlint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "check:flag": "node scripts/check-flag.mjs"
+    "check:flag": "node scripts/check-flag.mjs",
+    "check:db": "node scripts/check-db.mjs",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
+    "db:reset": "supabase db reset",
+    "db:new": "supabase migration new",
+    "db:types": "supabase gen types typescript --schema public > src/server/db/database.types.ts",
+    "db:lint": "supabase db lint --level warning --fail-on warning",
+    "db:test": "supabase test db",
+    "test:db": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@nxgp/tokens": "workspace:*",
     "@nxgp/ui": "workspace:*",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
     "next": "16.4.6",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "server-only": "0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.1",
@@ -25,6 +38,7 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "oxlint": "^1.69.0",
+    "supabase": "3.5.0",
     "tailwindcss": "^4.3.1",
     "typescript": "~6.0.2",
     "vitest": "5.1.1"
