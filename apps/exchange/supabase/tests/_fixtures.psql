@@ -1,0 +1,37 @@
+-- Shared fixtures for the RLS tests. Included with \ir from each *.test.sql,
+-- inside that file's transaction, so everything here is rolled back.
+-- All people and organizations are fictional.
+--
+--   Ana  owner of Org A
+--   Ben  owner of Org B
+--   Cy   member of Org A
+--   Dee  signed in to Supabase Auth, but not linked to an Exchange user
+
+insert into auth.users (id, email, aud, role) values
+  ('00000000-0000-4000-8000-00000000000a', 'ana@example.test', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000000b', 'ben@example.test', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000000c', 'cy@example.test', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-00000000000d', 'dee@example.test', 'authenticated', 'authenticated');
+
+insert into public.users (id, auth_user_id, email, name) values
+  ('usr_0000000000000000000000000A', '00000000-0000-4000-8000-00000000000a', 'ana@example.test', 'Ana'),
+  ('usr_0000000000000000000000000B', '00000000-0000-4000-8000-00000000000b', 'ben@example.test', 'Ben'),
+  ('usr_0000000000000000000000000C', '00000000-0000-4000-8000-00000000000c', 'cy@example.test', 'Cy');
+
+insert into public.organizations (id, kind, name) values
+  ('org_0000000000000000000000000A', 'buyer', 'Org A'),
+  ('org_0000000000000000000000000B', 'buyer', 'Org B');
+
+insert into public.memberships (id, org_id, user_id, role) values
+  ('mem_000000000000000000000000AA', 'org_0000000000000000000000000A', 'usr_0000000000000000000000000A', 'owner'),
+  ('mem_000000000000000000000000BB', 'org_0000000000000000000000000B', 'usr_0000000000000000000000000B', 'owner'),
+  ('mem_000000000000000000000000AC', 'org_0000000000000000000000000A', 'usr_0000000000000000000000000C', 'member');
+
+-- JWT claims for each person. Use as:
+--   set local role authenticated;
+--   set local request.jwt.claims to :'ana';
+-- and `reset role;` to go back to the test owner.
+\set ana '{"sub":"00000000-0000-4000-8000-00000000000a","role":"authenticated"}'
+\set ben '{"sub":"00000000-0000-4000-8000-00000000000b","role":"authenticated"}'
+\set cy '{"sub":"00000000-0000-4000-8000-00000000000c","role":"authenticated"}'
+\set dee '{"sub":"00000000-0000-4000-8000-00000000000d","role":"authenticated"}'
