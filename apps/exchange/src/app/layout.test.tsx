@@ -26,13 +26,11 @@ describe('RootLayout and the exchange flag', () => {
     expect(tree.type).toBe('html')
   })
 
-  it('shows the three entry points above the page when the flag is on', async () => {
+  it('leaves the entry points to the public pages, so the app shells do not get them', async () => {
     vi.stubEnv('EXCHANGE_ENABLED', 'true')
     const html = renderToStaticMarkup(await RootLayout({ children: 'hello' }))
-    for (const label of ['Apply as a developer', 'Sign in', 'Post a brief']) {
-      expect(html).toMatch(new RegExp(`<a href="/exchange"[^>]*>${label}</a>`))
-    }
-    expect(html.indexOf('Post a brief')).toBeLessThan(html.indexOf('hello'))
+    expect(html).toContain('hello')
+    expect(html).not.toContain('Apply as a developer')
   })
 
   it('stays noindex either way', () => {

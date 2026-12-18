@@ -46,6 +46,18 @@ describe('AskScout', () => {
     expect(launcher).toHaveFocus()
   })
 
+  it('returns focus to the launcher when the click did not focus it (Safari)', () => {
+    render(<AskScout variant="dark" />)
+    const launcher = screen.getByRole('button', { name: 'Ask Scout' })
+    // fireEvent.click does not move focus, which is what Safari does with a clicked button.
+    fireEvent.click(launcher)
+    expect(launcher).not.toHaveFocus()
+    expect(screen.getByRole('dialog', { name: 'Scout' })).toHaveAttribute('open')
+    fireEvent.click(screen.getByRole('button', { name: 'Close Scout' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(launcher).toHaveFocus()
+  })
+
   it('passes context, children, className and launcherLabel through', async () => {
     const user = userEvent.setup()
     render(
