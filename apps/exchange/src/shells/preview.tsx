@@ -35,7 +35,7 @@ function StateLinks({ kind, page, current }: { kind: ShellKind; page: ShellPageI
           variant="text"
           size="sm"
           href={stateHref(kind, page, state)}
-          aria-current={state === current ? 'page' : undefined}
+          aria-current={state === current ? 'true' : undefined}
           className={state === current ? 'underline underline-offset-4' : undefined}
         >
           {stateLabels[state]}

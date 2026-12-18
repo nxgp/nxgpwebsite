@@ -56,7 +56,7 @@ describe('PreviewPage', () => {
     const html = renderToStaticMarkup(<PreviewPage kind="client" slug="talent" state="loading" />)
     expect(html).toContain('aria-label="Preview states"')
     expect(html).toMatch(/href="\/exchange\/shells\/client\/talent"[^>]*>Empty</)
-    expect(html).toMatch(/href="\/exchange\/shells\/client\/talent\?state=loading" aria-current="page"[^>]*>Loading</)
+    expect(html).toMatch(/href="\/exchange\/shells\/client\/talent\?state=loading" aria-current="true"[^>]*>Loading</)
     expect(html).toMatch(/href="\/exchange\/shells\/client\/talent\?state=error"[^>]*>Error</)
   })
 

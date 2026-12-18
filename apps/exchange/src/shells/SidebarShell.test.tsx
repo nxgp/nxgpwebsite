@@ -43,7 +43,10 @@ describe.each(shells)('$name', ({ Shell, navLabel, tone, first }) => {
   })
 
   it('has no footer until it has a real destination', () => {
-    expect(render()).not.toContain('Contact vetting')
+    const html = render()
+    expect(html).not.toContain('Contact vetting')
+    expect(html).not.toContain('mt-auto')
+    expect(html).not.toContain('border-bg/12 pt-3.5')
   })
 })
 

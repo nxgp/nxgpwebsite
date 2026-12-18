@@ -37,7 +37,7 @@ describe('ClientShell', () => {
     expect(count(html, 'aria-current="page"')).toBe(1)
   })
 
-  it('carries the Ask Scout launcher, which opens a dialog about the current page', () => {
+  it('has the Ask Scout launcher and a dialog about the current page', () => {
     segment.value = 'software'
     const html = render()
     expect(html).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*>/)

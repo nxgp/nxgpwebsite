@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import ClientError from '../app/shells/client/error'
 import ClientLoading from '../app/shells/client/[page]/loading'
+import DeveloperLoading from '../app/shells/developer/[page]/loading'
 import DeveloperError from '../app/shells/developer/error'
 import OpsError from '../app/shells/ops/error'
 import OpsLoading from '../app/shells/ops/[page]/loading'
@@ -78,11 +79,18 @@ describe('error.tsx boundaries', () => {
 })
 
 describe('loading.tsx', () => {
-  it('shows the skeleton inside the shell page area', () => {
-    for (const html of [renderToStaticMarkup(<ClientLoading />), renderToStaticMarkup(<OpsLoading />)]) {
-      expect(html).toMatch(/^<div class="flex flex-col gap-6 py-\d px-4 sm:px-6 lg:px-8">/)
-      expect(html).toContain('role="status"')
-      expect(html).toContain('animate-pulse')
-    }
+  const stacked = /^<div class="flex flex-col gap-6 py-\d px-4 sm:px-6 lg:px-8">/
+  // Nx Ops pages pad the body to match the bar header's fixed px-7.
+  const bar = /^<div class="flex flex-col gap-6 py-\d px-7">/
+
+  it.each([
+    ['client', ClientLoading, stacked],
+    ['developer', DeveloperLoading, stacked],
+    ['ops', OpsLoading, bar],
+  ] as const)('%s: shows the skeleton inside the shell page area', (_kind, Loading, padding) => {
+    const html = renderToStaticMarkup(<Loading />)
+    expect(html).toMatch(padding)
+    expect(html).toContain('role="status"')
+    expect(html).toContain('animate-pulse')
   })
 })
