@@ -7,6 +7,12 @@ describe('prefixed ids', () => {
     expect(isId('usr', 'usr_0000000000000000000000000A')).toBe(true)
   })
 
+  it('accepts audit entry and domain event ids', () => {
+    expect(isId('aud', 'aud_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(true)
+    expect(isId('evt', 'evt_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(true)
+    expect(isId('evt', 'aud_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(false)
+  })
+
   it('rejects another prefix', () => {
     expect(isId('usr', 'org_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(false)
   })
@@ -25,6 +31,12 @@ describe('prefixed ids', () => {
 
   it('keeps the prefixes the database uses', () => {
     // Must match app.new_id('...') defaults in supabase/migrations.
-    expect(ID_PREFIXES).toEqual({ user: 'usr', organization: 'org', membership: 'mem' })
+    expect(ID_PREFIXES).toEqual({
+      user: 'usr',
+      organization: 'org',
+      membership: 'mem',
+      auditEntry: 'aud',
+      domainEvent: 'evt',
+    })
   })
 })
