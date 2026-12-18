@@ -78,13 +78,6 @@ export function findPage(kind: ShellKind, segment: string | null): ShellPageInfo
   return [...shell.items.slice(1), ...(shell.extraPages ?? [])].find((page) => page.slug === segment)
 }
 
-/** The page after this one in the nav (wrapping round), for the placeholder's one next step. */
-export function nextPage(kind: ShellKind, slug: string): ShellPageInfo {
-  const items = SHELLS[kind].items
-  const index = items.findIndex((item) => item.slug === slug)
-  return items[(index + 1) % items.length]
-}
-
 /** The nav items for AppTopHeader or AppSidebar, with `current` on the page being shown. */
 export function navItemsFor(kind: ShellKind, currentSlug: string | undefined) {
   return SHELLS[kind].items.map((item) => ({

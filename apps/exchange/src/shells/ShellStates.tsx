@@ -4,20 +4,27 @@ import { ErrorState } from '@nxgp/ui/states/ErrorState'
 import { Skeleton } from '@nxgp/ui/states/Skeleton'
 import type { ShellPageInfo } from './nav'
 
-// The board 23 states as the shells use them. Each says what happened and gives one next step.
+// The board 23 states as the shells use them. Each says what happened and gives one next step,
+// except the empty state on a shell's own index page, where the nav is the way on.
 // The copy is neutral on purpose: no time commitments and no example data from the boards.
 // Their actions are secondary buttons: the client header's "New brief" is the view's one primary.
 
-/** A placeholder page: nothing is built here yet. The next step is the next page in the nav. */
-export function ShellEmpty({ next, nextHref }: { next: ShellPageInfo; nextHref: string }) {
+/**
+ * A placeholder page: nothing is built here yet. On a sub-page, pass `back` (the shell's first
+ * page) as the one next step. A shell's index passes nothing: a link to the page you're on goes
+ * nowhere.
+ */
+export function ShellEmpty({ back }: { back?: { page: ShellPageInfo; href: string } }) {
   return (
     <EmptyState
       title="Nothing here yet"
       headingLevel={2}
       primaryAction={
-        <Button variant="secondary" href={nextHref}>
-          Go to {next.label}
-        </Button>
+        back ? (
+          <Button variant="secondary" href={back.href}>
+            Back to {back.page.label}
+          </Button>
+        ) : undefined
       }
     >
       This page isn&apos;t built yet.

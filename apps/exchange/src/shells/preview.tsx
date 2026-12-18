@@ -2,7 +2,7 @@ import { Button } from '@nxgp/ui/basic/Button'
 import { PageHeader } from '@nxgp/ui/layout/PageHeader'
 import { notFound } from 'next/navigation'
 import type { ShellKind, ShellPageInfo } from './nav'
-import { findPage, nextPage, pageHref } from './nav'
+import { SHELLS, findPage, pageHref } from './nav'
 import { ShellPage, headerSize } from './ShellPage'
 import { ShellEmpty, ShellError, ShellLoading } from './ShellStates'
 
@@ -54,7 +54,9 @@ export function PreviewPage({ kind, slug, state }: { kind: ShellKind; slug: stri
   const page = findPage(kind, slug)
   if (!page) notFound()
 
-  const next = nextPage(kind, page.slug)
+  // Sub-pages lead back to the shell's first page (its index). The index itself has no empty-state action.
+  const first = SHELLS[kind].items[0]
+  const back = page.slug === first.slug ? undefined : { page: first, href: pageHref(kind, first.slug) }
   const header = (
     <PageHeader
       size={headerSize(kind)}
@@ -70,7 +72,7 @@ export function PreviewPage({ kind, slug, state }: { kind: ShellKind; slug: stri
       ) : state === 'error' ? (
         <ShellError retryHref={stateHref(kind, page, 'empty')} />
       ) : (
-        <ShellEmpty next={next} nextHref={pageHref(kind, next.slug)} />
+        <ShellEmpty back={back} />
       )}
     </ShellPage>
   )

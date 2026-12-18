@@ -8,18 +8,28 @@ import DeveloperError from '../app/shells/developer/error'
 import OpsError from '../app/shells/ops/error'
 import OpsLoading from '../app/shells/ops/[page]/loading'
 import { ShellEmpty, ShellError, ShellLoading } from './ShellStates'
+import { count } from './testing'
 
 type Props = Record<string, unknown>
 
 describe('ShellEmpty', () => {
-  it('says the page is not built yet and links to the next page', () => {
+  it('says the page is not built yet and, given back, links to it as the one action', () => {
     const html = renderToStaticMarkup(
-      <ShellEmpty next={{ slug: 'talent', label: 'Talent' }} nextHref="/exchange/shells/client/talent" />,
+      <ShellEmpty back={{ page: { slug: 'home', label: 'Home' }, href: '/exchange/shells/client' }} />,
     )
     expect(html).toContain('<h2')
     expect(html).toContain('Nothing here yet')
     expect(html).toContain('This page isn&#x27;t built yet.')
-    expect(html).toMatch(/<a [^>]*href="\/exchange\/shells\/client\/talent"[^>]*>Go to Talent<\/a>/)
+    expect(html).toMatch(/<a [^>]*href="\/exchange\/shells\/client"[^>]*>Back to Home<\/a>/)
+    expect(count(html, '<a ')).toBe(1)
+  })
+
+  it('has no action without back, as on a shell index', () => {
+    const html = renderToStaticMarkup(<ShellEmpty />)
+    expect(html).toContain('Nothing here yet')
+    expect(html).toContain('This page isn&#x27;t built yet.')
+    expect(html).not.toContain('<a ')
+    expect(html).not.toContain('<button')
   })
 })
 

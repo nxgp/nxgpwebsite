@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SHELLS, findPage, navItemsFor, nextPage, pageHref } from './nav'
+import { SHELLS, findPage, navItemsFor, pageHref } from './nav'
 
 describe('shell navigation', () => {
   it('lists the nav items from board 22, in order', () => {
@@ -47,12 +47,6 @@ describe('shell navigation', () => {
     expect(findPage('client', 'new-brief')?.label).toBe('New brief')
     expect(findPage('developer', 'new-brief')).toBeUndefined()
     expect(findPage('developer', 'nope')).toBeUndefined()
-  })
-
-  it('gives the next page in the nav, wrapping round, and Home after an extra page', () => {
-    expect(nextPage('ops', 'vetting').label).toBe('Profile review')
-    expect(nextPage('ops', 'trust-and-safety').label).toBe('Vetting')
-    expect(nextPage('client', 'new-brief').label).toBe('Home')
   })
 
   it('marks exactly one nav item current, or none for a page outside the nav', () => {

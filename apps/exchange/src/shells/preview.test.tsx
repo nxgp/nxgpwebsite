@@ -31,7 +31,31 @@ describe('PreviewPage', () => {
     expect(count(html, '<h1')).toBe(1)
     expect(html).toMatch(/<h1[^>]*>Opportunities<\/h1>/)
     expect(html).toContain('Nothing here yet')
-    expect(html).toMatch(/href="\/exchange\/shells\/developer\/profile"[^>]*>Go to Profile</)
+  })
+
+  // Every placeholder sub-page leads back to its shell's first page; the index has no button,
+  // since a link to the page you're on goes nowhere.
+  it.each([
+    ['client', 'talent', 'Home', '/exchange/shells/client'],
+    ['client', 'new-brief', 'Home', '/exchange/shells/client'],
+    ['developer', 'opportunities', 'Onboarding', '/exchange/shells/developer'],
+    ['developer', 'earnings', 'Onboarding', '/exchange/shells/developer'],
+    ['ops', 'placements', 'Vetting', '/exchange/shells/ops'],
+    ['ops', 'trust-and-safety', 'Vetting', '/exchange/shells/ops'],
+  ] as const)('%s/%s: the empty state links back to %s at %s', (kind, slug, label, href) => {
+    const html = renderToStaticMarkup(<PreviewPage kind={kind} slug={slug} state="empty" />)
+    expect(count(html, '>Back to ')).toBe(1)
+    expect(html).toMatch(new RegExp(`<a [^>]*href="${href}"[^>]*>Back to ${label}</a>`))
+    expect(html).not.toContain('>Go to ')
+  })
+
+  it.each(['client', 'developer', 'ops'] as const)('%s index: the empty state has no action button', (kind) => {
+    const html = renderToStaticMarkup(<PreviewPage kind={kind} slug={null} state="empty" />)
+    expect(html).toContain('Nothing here yet')
+    expect(html).not.toContain('>Back to ')
+    expect(html).not.toContain('>Go to ')
+    // The only links on the page are the three preview-state links.
+    expect(count(html, '<a ')).toBe(3)
   })
 
   it('shows the loading state', () => {
