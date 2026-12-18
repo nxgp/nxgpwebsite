@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations } from '../../test/axe'
 import { ScoutDialog } from './ScoutDialog'
@@ -177,6 +177,71 @@ describe('ScoutDialog', () => {
     expect(screen.getByRole('button', { name: 'Close Scout' })).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Close Scout' }))
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(opener).toHaveFocus()
+  })
+
+  it('focuses returnFocusRef on close, even when nothing had focus at open (Safari clicks)', () => {
+    function RefHarness() {
+      const [open, setOpen] = useState(false)
+      const launcher = useRef<HTMLButtonElement>(null)
+      return (
+        <>
+          <button ref={launcher} type="button" onClick={() => setOpen(true)}>
+            Open Scout
+          </button>
+          <ScoutDialog open={open} onClose={() => setOpen(false)} returnFocusRef={launcher} />
+        </>
+      )
+    }
+    render(<RefHarness />)
+    const opener = screen.getByRole('button', { name: 'Open Scout' })
+    // fireEvent.click does not move focus, as in Safari: the body has focus when it opens.
+    fireEvent.click(opener)
+    expect(opener).not.toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Close Scout' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Close Scout' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(opener).toHaveFocus()
+  })
+
+  it('does not move focus on mount or while it stays closed, even with returnFocusRef', () => {
+    function MountHarness({ label }: { label: string }) {
+      const launcher = useRef<HTMLButtonElement>(null)
+      return (
+        <>
+          <button ref={launcher} type="button">
+            Ask Scout
+          </button>
+          <input aria-label={label} />
+          <ScoutDialog open={false} onClose={() => {}} returnFocusRef={launcher} />
+        </>
+      )
+    }
+    const { rerender } = render(<MountHarness label="Search" />)
+    expect(document.body).toHaveFocus()
+    screen.getByRole('textbox', { name: 'Search' }).focus()
+    rerender(<MountHarness label="Search briefs" />)
+    expect(screen.getByRole('textbox', { name: 'Search briefs' })).toHaveFocus()
+  })
+
+  it('falls back to the element that had focus when returnFocusRef is empty', async () => {
+    const user = userEvent.setup()
+    function EmptyRefHarness() {
+      const [open, setOpen] = useState(false)
+      const empty = useRef<HTMLElement>(null)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open Scout
+          </button>
+          <ScoutDialog open={open} onClose={() => setOpen(false)} returnFocusRef={empty} />
+        </>
+      )
+    }
+    render(<EmptyRefHarness />)
+    const opener = screen.getByRole('button', { name: 'Open Scout' })
+    await user.click(opener)
+    await user.click(screen.getByRole('button', { name: 'Close Scout' }))
     expect(opener).toHaveFocus()
   })
 

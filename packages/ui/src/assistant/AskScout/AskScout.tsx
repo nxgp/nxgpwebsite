@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ScoutDialog } from '../ScoutDialog/ScoutDialog'
 import { ScoutLauncher } from '../ScoutLauncher/ScoutLauncher'
@@ -23,14 +23,18 @@ export type AskScoutProps = {
 
 /**
  * The Ask Scout launcher and its dialog, with the open state between them. Focus returns to
- * the launcher when the dialog closes. UI only: Scout itself comes later.
+ * the launcher when the dialog closes, in Safari too (it does not focus a clicked button, so the
+ * dialog is given the launcher rather than relying on what had focus). UI only: Scout itself
+ * comes later.
  */
 export function AskScout({ variant, context, children, className, launcherLabel, compact }: AskScoutProps) {
   const [open, setOpen] = useState(false)
   const dialogId = useId()
+  const launcherRef = useRef<HTMLButtonElement>(null)
   return (
     <>
       <ScoutLauncher
+        ref={launcherRef}
         variant={variant}
         compact={compact}
         className={className}
@@ -40,7 +44,13 @@ export function AskScout({ variant, context, children, className, launcherLabel,
       >
         {launcherLabel}
       </ScoutLauncher>
-      <ScoutDialog id={dialogId} open={open} onClose={() => setOpen(false)} context={context}>
+      <ScoutDialog
+        id={dialogId}
+        open={open}
+        onClose={() => setOpen(false)}
+        context={context}
+        returnFocusRef={launcherRef}
+      >
         {children}
       </ScoutDialog>
     </>
