@@ -1,4 +1,5 @@
 import 'server-only'
+import { createAnthropic } from '@ai-sdk/anthropic'
 import { OpenTelemetry } from '@ai-sdk/otel'
 import { createGateway, generateText, Output, RetryError, type LanguageModel } from 'ai'
 import type { z } from 'zod'
@@ -6,7 +7,8 @@ import { traceAttributes, type TraceMeta } from './tracing'
 
 /**
  * The model client is deliberately thin: one method, no AI SDK types in its
- * signature. To move to direct provider SDKs, write another ModelClient.
+ * signature. Calls go to Anthropic or through the Vercel AI Gateway, whichever
+ * AI_PROVIDER names; both take the same model ids and behave the same here.
  */
 
 export type ContentPart =
@@ -14,7 +16,7 @@ export type ContentPart =
   | { type: 'file'; data: Uint8Array; mediaType: string }
 
 export interface ModelRequest {
-  /** Gateway model id, for example `anthropic/claude-haiku-5.5`. */
+  /** Model id, for example `anthropic/claude-haiku-5.5`, whichever provider is used. */
   model: string
   system: string
   content: ContentPart[]
@@ -84,8 +86,46 @@ export function createGatewayModelClient(options: GatewayModelClientOptions): Mo
     }
     resolveModel = createGateway({ apiKey: options.apiKey })
   }
-  const resolve = resolveModel
+  return sdkModelClient(resolveModel)
+}
 
+/** Fixed, so that a stray ANTHROPIC_BASE_URL cannot send the key and a résumé elsewhere. */
+const ANTHROPIC_URL = 'https://api.anthropic.com/v1'
+
+/**
+ * Anthropic's own name for a model id: `anthropic/claude-haiku-5.5` is
+ * `claude-haiku-5-5` there. Throws for another company's model.
+ */
+export function anthropicModelId(id: string): string {
+  const name = id.replace(/^anthropic\//, '')
+  if (!/^claude-[a-z0-9.-]+$/.test(name)) {
+    throw new Error(
+      `"${id}" is not an Anthropic model. Choose one, or set AI_PROVIDER=gateway to use it.`,
+    )
+  }
+  return name.replaceAll('.', '-')
+}
+
+export interface AnthropicModelClientOptions {
+  apiKey: string | undefined
+  /** Replaces the network call, for tests. */
+  fetch?: typeof globalThis.fetch
+}
+
+export function createAnthropicModelClient(options: AnthropicModelClientOptions): ModelClient {
+  if (!options.apiKey) {
+    throw new Error('ANTHROPIC_API_KEY is not set, so Anthropic cannot be called.')
+  }
+  const anthropic = createAnthropic({
+    apiKey: options.apiKey,
+    baseURL: ANTHROPIC_URL,
+    fetch: options.fetch,
+  })
+  return sdkModelClient((id) => anthropic(anthropicModelId(id)))
+}
+
+/** The shared part: one structured call through the AI SDK, traced, with safe errors. */
+function sdkModelClient(resolve: (id: string) => LanguageModel): ModelClient {
   return {
     async generate(request) {
       const result = await generateText({

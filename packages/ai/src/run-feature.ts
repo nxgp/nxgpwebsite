@@ -23,7 +23,7 @@ export interface FeatureDefinition<O> {
    * that keeps the type compiles but would run twice, so do not use it.
    */
   schema: z.ZodType<O, O>
-  /** Gateway model id. Defaults to the runtime's default model. */
+  /** Model id. Defaults to the runtime's default model. */
   model?: string
   /** Upper bound on the answer length, in tokens. Defaults to DEFAULT_MAX_OUTPUT_TOKENS. */
   maxOutputTokens?: number

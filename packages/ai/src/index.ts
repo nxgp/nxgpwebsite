@@ -3,7 +3,14 @@ import 'server-only'
 // Public surface of @nxgp/ai. Server-only: importing it from a client component
 // fails the build.
 
-export { loadAiConfig, DEFAULT_MODEL, type AiConfig, type LangfuseConfig } from './config'
+export {
+  loadAiConfig,
+  DEFAULT_MODEL,
+  DEFAULT_PROVIDER,
+  type AiConfig,
+  type AiProvider,
+  type LangfuseConfig,
+} from './config'
 export {
   createInMemoryAuditSink,
   type Actor,
@@ -16,6 +23,7 @@ export {
 } from './audit'
 export {
   AiModelError,
+  createAnthropicModelClient,
   createGatewayModelClient,
   type ContentPart,
   type ModelClient,
