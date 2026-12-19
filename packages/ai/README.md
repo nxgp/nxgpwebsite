@@ -30,8 +30,8 @@ const { prefill } = await parseResumeJob({ runtime: aiRuntime(), storage }, job)
 
 The in-memory sink is for use outside production, until 1.4 lands. Build both on
 first use, as here, and not while a module loads: `next build` loads every route in
-production mode, where that sink throws, and the runtime throws without
-`AI_GATEWAY_API_KEY`, which CI does not have.
+production mode, where that sink throws, and the runtime throws without the
+provider's key, which CI does not have.
 
 ## Flush tracing on Vercel
 
@@ -57,7 +57,7 @@ Each feature sets `maxOutputTokens` (default 4096) and `timeoutMs` (default
 | Path | What |
 |---|---|
 | `src/run-feature.ts` | The one entry point, and the `Prompt` and `FeatureDefinition` types |
-| `src/model.ts` | Thin `ModelClient`; the Vercel AI SDK + AI Gateway implementation |
+| `src/model.ts` | Thin `ModelClient` on the Vercel AI SDK: direct to Anthropic, or the AI Gateway |
 | `src/tracing.ts` | Langfuse via OpenTelemetry |
 | `src/audit.ts` | The 1.4 interface (`logAiCall`, `writeAudit`) and an in-memory stub |
 | `src/prompts/<feature>/vN.ts` | Versioned prompts. Add a new file for a new version |
@@ -73,6 +73,18 @@ so it cannot silently drop records before then.
 
 Environment variables only; see `.env.example`. Without Langfuse keys, calls still
 run and are logged but nothing is traced.
+
+**Provider switch.** `AI_PROVIDER` says where model calls go. Switching needs no code
+change, only this variable and the matching key:
+
+| `AI_PROVIDER` | Calls go | Key |
+|---|---|---|
+| `anthropic` (default) | Straight to Anthropic | `ANTHROPIC_API_KEY` |
+| `gateway` | Through the Vercel AI Gateway | `AI_GATEWAY_API_KEY` |
+
+Model ids are written the same way for both, as `anthropic/claude-haiku-5.5`. The
+`anthropic` provider turns that into Anthropic's own name and refuses other companies'
+models: the default one when the runtime is built, a feature's own on its first call.
 
 ## Budgets and alerts
 
@@ -94,7 +106,9 @@ The values in `.env.example` are placeholders.
 budgets are enforced here. Spec §13 puts budgets at the Gateway; a Gateway budget
 is to be set as a backstop on top of these caps. **It is not configured yet.**
 
-**Gateway backstop (to do, needs dashboard access).** Per the Vercel docs, Gateway
+**Gateway backstop (to do, needs dashboard access).** It covers only calls made with
+`AI_PROVIDER=gateway`: calls straight to Anthropic never pass the Gateway, so these
+caps are then the only per-feature limit. Per the Vercel docs, Gateway
 budgets exist per team, project, API key or user, are in money (not tokens), and
 reject requests with HTTP 402 once spend reaches the limit. They are soft caps: the
 request that crosses the limit still completes. Because the Gateway never sees
@@ -171,7 +185,7 @@ pnpm --filter @nxgp/ai test
 ```
 
 The model and Langfuse are mocked. `src/live.test.ts` calls the real services and
-is skipped unless the Gateway and Langfuse keys are set.
+is skipped unless the keys for the chosen provider and Langfuse are set.
 
 **Running the live test.** Put the keys in `packages/ai/.env.local` (git ignores it;
 copy the names from `.env.example`). `vitest.config.ts` loads that file, so

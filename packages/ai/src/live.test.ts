@@ -10,13 +10,14 @@ import { registerTracing } from './tracing'
 // anyone without keys never call out. Fake résumé data only.
 //
 //   cd packages/ai
-//   AI_GATEWAY_API_KEY=... LANGFUSE_PUBLIC_KEY=... LANGFUSE_SECRET_KEY=... pnpm test live
+//   ANTHROPIC_API_KEY=... LANGFUSE_PUBLIC_KEY=... LANGFUSE_SECRET_KEY=... pnpm test live
 //
 // Then open Langfuse and look for a trace named "resume-parse".
 function liveConfig() {
   try {
     const config = loadAiConfig()
-    return config.gatewayApiKey && config.langfuse ? config : null
+    const key = config.provider === 'gateway' ? config.gatewayApiKey : config.anthropicApiKey
+    return key && config.langfuse ? config : null
   } catch {
     // A half-set environment must not break the whole test run.
     return null

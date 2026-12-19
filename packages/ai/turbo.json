@@ -4,6 +4,8 @@
   "tasks": {
     "test": {
       "env": [
+        "AI_PROVIDER",
+        "ANTHROPIC_API_KEY",
         "AI_GATEWAY_API_KEY",
         "AI_DEFAULT_MODEL",
         "LANGFUSE_PUBLIC_KEY",
