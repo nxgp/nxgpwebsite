@@ -100,7 +100,11 @@ export type ReviewActor =
   /** A member of the client organization, acting for it. */
   | { role: 'client'; userId: UserId; orgId: OrganizationId }
   | { role: 'developer'; userId: UserId }
-  | { role: 'staff'; userId: UserId }
+  /**
+   * `orgIds` lists every organization the staff member belongs to, from their memberships.
+   * One who belongs to a round's client organization is a party to it, not staff.
+   */
+  | { role: 'staff'; userId: UserId; orgIds: readonly OrganizationId[] }
   /** An automated process, such as Scout or a scheduled job. */
   | { role: 'system'; id: string }
 
@@ -212,13 +216,31 @@ function sideOf(round: ReviewRound, person: ReviewActor | PublicViewer): ReviewS
 }
 
 /**
- * Whether a person acts for NXGP on this round. Someone on staff who is its developer,
- * or who wrote a review or a reply in it, is a party like any other: the double-blind
- * holds for them, and another staff member decides what to hide. A round does not list
- * the client's members, so the caller must not pass one of them as staff.
+ * A staff member with a valid user id and a usable list of organizations. Staff belong to
+ * at least one organization, NXGP's own, so an empty or broken list is not one: it is what
+ * a failed membership query returns, and it has to fail closed.
+ */
+function isKnownStaff(
+  person: ReviewActor | PublicViewer,
+): person is Extract<ReviewActor, { role: 'staff' }> {
+  if (person.role !== 'staff' || !isId('usr', person.userId)) return false
+  const { orgIds } = person
+  if (!Array.isArray(orgIds) || orgIds.length === 0) return false
+  // `Array.from` fills holes, which `every` would skip.
+  return Array.from(orgIds).every((id) => isId('org', id))
+}
+
+/**
+ * Whether a person acts for NXGP on this round. Someone on staff who belongs to its client
+ * organization, is its developer, or wrote a review or a reply in it, is not acting for
+ * NXGP here: as staff they see no more than everyone else, and another staff member
+ * decides what to hide. A list of organizations that leaves out the client organization
+ * can't be caught here: the database has to enforce the same rule, as it knows the
+ * memberships.
  */
 function actsForNxgp(round: ReviewRound, person: ReviewActor | PublicViewer): boolean {
-  if (person.role !== 'staff' || !isId('usr', person.userId)) return false
+  if (!isKnownStaff(person)) return false
+  if (person.orgIds.includes(round.clientOrgId)) return false
   if (person.userId === round.developerUserId) return false
   return !round.reviews.some(
     (r) => r.authorUserId === person.userId || r.reply?.authorUserId === person.userId,
@@ -551,7 +573,7 @@ export function hideReview<T extends ReviewRound>(
   },
 ): RuleResult<{ round: SavedRound<T>; review: Review; event: ReviewEvent }> {
   const { round, side, part = 'review', actor, now } = options
-  if (actor.role !== 'staff' || !isId('usr', actor.userId)) {
+  if (!isKnownStaff(actor)) {
     return refusal('actor', 'Only NXGP staff can hide a review or a reply.')
   }
   if (!actsForNxgp(round, actor)) {

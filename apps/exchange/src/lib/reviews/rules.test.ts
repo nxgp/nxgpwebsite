@@ -34,11 +34,30 @@ const OTHER_DEV = 'usr_01JF6Y8X2K9Q4M7V3T5R1N0P8X' as UserId
 const BUYER = 'usr_01JF6Y8X2K9Q4M7V3T5R1N0P8Y' as UserId
 const COLLEAGUE = 'usr_01JF6Y8X2K9Q4M7V3T5R1N0P8Z' as UserId
 const STAFF = 'usr_01JF6Y8X2K9Q4M7V3T5R1N0P90' as UserId
+/** NXGP's own organization, which staff belong to. */
+const NXGP = 'org_01JF6Y8X2K9Q4M7V3T5R1N0P90' as OrganizationId
 
 const client = { role: 'client', userId: BUYER, orgId: CLIENT } as const
 const colleague = { role: 'client', userId: COLLEAGUE, orgId: CLIENT } as const
 const developer = { role: 'developer', userId: DEV } as const
-const staff = { role: 'staff', userId: STAFF } as const
+const staff = { role: 'staff', userId: STAFF, orgIds: [NXGP] } as const
+/** Lists a staff member's organizations can never be: each must fail closed. */
+const NO_USABLE_ORG_LIST: [string, unknown][] = [
+  ['nothing', undefined],
+  ['null', null],
+  ['text', 'org'],
+  ['the client id as text', CLIENT],
+  ['an empty list', []],
+  ['a list of undefined', [undefined]],
+  ['a list of null', [null]],
+  ['a list with an empty id', ['']],
+  ['a lowercase id', [NXGP.toLowerCase()]],
+  ['a bad id after a good one', [NXGP, 'org_x']],
+  ['an empty id after a good one', [NXGP, '']],
+  ['null after a good one', [NXGP, null]],
+  ['a list of holes', new Array(2)],
+  ['a list of one hole', new Array(1)],
+]
 const scout = { role: 'system', id: 'job:scout' } as const
 const visitor = { role: 'public' } as const
 const outsiders: [string, ReviewActor][] = [
@@ -649,8 +668,36 @@ describe('viewReview', () => {
     })
   })
 
+  it('keeps the double-blind for staff who belong to the client, before they write', () => {
+    const member = { ...staff, orgIds: [NXGP, CLIENT] }
+
+    for (const side of SIDES) {
+      expect(viewReview(only(side), side, member, LAST_MOMENT)).toBeNull()
+      expect(viewReview(both(), side, member, LATER)).toEqual(
+        viewReview(both(), side, visitor, LATER),
+      )
+    }
+    expect(
+      viewReview(only('developer'), 'developer', { ...member, orgIds: [OTHER_CLIENT] }, LATER),
+    ).toMatchObject({ revealedAt: null, record: reviewIn(only('developer'), 'developer') })
+  })
+
+  it.each(NO_USABLE_ORG_LIST)(
+    'counts no one as staff with %s as the list of organizations',
+    (_, orgIds) => {
+      const viewer = { ...staff, orgIds } as unknown as ReviewActor
+
+      for (const side of SIDES) {
+        expect(viewReview(only(side), side, viewer, DURING)).toBeNull()
+        expect(viewReview(both(), side, viewer, LATER)).toEqual(
+          viewReview(both(), side, visitor, LATER),
+        )
+      }
+    },
+  )
+
   it('keeps the double-blind for staff who are part of the engagement', () => {
-    const asStaff = (userId: UserId) => ({ role: 'staff', userId }) as const
+    const asStaff = (userId: UserId) => ({ role: 'staff', userId, orgIds: [NXGP] }) as const
 
     expect(viewReview(only('client'), 'client', asStaff(DEV), LAST_MOMENT)).toBeNull()
     // A colleague answered for the client, so that all three of them are in the round.
@@ -851,7 +898,7 @@ describe('hideReview', () => {
     ['the author', client],
     ['the developer', developer],
     ['an automated job', scout],
-    ['a staff actor without a valid user id', { role: 'staff', userId: 'usr_x' as UserId }],
+    ['a staff actor without a valid user id', { ...staff, userId: 'usr_x' as UserId }],
   ] as [string, ReviewActor][])('refuses %s', (_, actor) => {
     expect(hide({ actor })).toEqual({
       ok: false,
@@ -859,12 +906,43 @@ describe('hideReview', () => {
     })
   })
 
+  it.each(NO_USABLE_ORG_LIST.filter(([, list]) => list !== CLIENT))(
+    'refuses staff with %s as the list of organizations as not staff',
+    (_, orgIds) => {
+      const actor = { ...staff, orgIds } as unknown as ReviewActor
+
+      for (const side of SIDES) {
+        expect(hide({ side, actor })).toEqual({
+          ok: false,
+          problems: [{ field: 'actor', message: 'Only NXGP staff can hide a review or a reply.' }],
+        })
+      }
+    },
+  )
+
+  it('leaves it to another staff member when one belongs to the client', () => {
+    const member = { ...staff, orgIds: [CLIENT] }
+
+    for (const side of SIDES) {
+      expect(hide({ side, actor: member })).toEqual({
+        ok: false,
+        problems: [
+          {
+            field: 'actor',
+            message: 'You are part of this engagement. Another staff member decides.',
+          },
+        ],
+      })
+    }
+    expect(hide({ actor: { ...member, orgIds: [OTHER_CLIENT] } }).ok).toBe(true)
+  })
+
   it('leaves it to another staff member when one is part of the engagement', () => {
     const r = replied(replied(both(), 'client'), 'developer', colleague)
 
     for (const userId of [DEV, BUYER, COLLEAGUE]) {
       for (const side of SIDES) {
-        expect(hide({ round: r, side, actor: { role: 'staff', userId } })).toEqual({
+        expect(hide({ round: r, side, actor: { ...staff, userId } })).toEqual({
           ok: false,
           problems: [
             {
@@ -1105,7 +1183,7 @@ describe('gaps', () => {
     const scores = { quality: score, communication: score, timeliness: score, aiFluency: score }
     return send(round(), 'client', DURING, { scores, body: 'Good.' })
   }
-  const asStaff = (userId: UserId) => ({ role: 'staff', userId }) as const
+  const asStaff = (userId: UserId) => ({ role: 'staff', userId, orgIds: [NXGP] }) as const
 
   it('counts a client who came back as one repeat client, and one-off clients not at all', () => {
     const list = [done('a'), done('b'), done('c'), done('d', OTHER_CLIENT), done('e', THIRD_CLIENT)]
@@ -1194,7 +1272,7 @@ describe('gaps', () => {
   it.each(['usr_x', '', null])(
     'shows a staff viewer with the user id %j nothing sealed',
     (userId) => {
-      const viewer = { role: 'staff', userId: userId as UserId } as const
+      const viewer = { ...staff, userId: userId as UserId }
 
       expect(viewReview(only('client'), 'client', viewer, DURING)).toBeNull()
     },
