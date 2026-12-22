@@ -125,6 +125,23 @@ describe('checkNewEngagement', () => {
     expect(fieldsOf(result)).toEqual(['actor'])
   })
 
+  it('tells anyone else who tries that only staff save', () => {
+    expect(messagesOf(create({}, { role: 'client', userId: STAFF_ID }))).toEqual([
+      'Only NXGP staff can save or change a placement.',
+    ])
+  })
+
+  it('says what to choose for a status or an origin it does not know', () => {
+    const paused = checkNewEngagement(draft, { actor: staff, status: 'paused' as 'proposed' })
+    const origin = 'scout' as 'staff'
+
+    expect(messagesOf(paused)).toEqual([
+      'Choose whether the placement starts as proposed or active.',
+    ])
+    const unknown = checkNewEngagement(draft, { actor: staff, status: 'proposed', origin })
+    expect(messagesOf(unknown)).toEqual(['Say whether staff or Scout drafted the placement.'])
+  })
+
   it('tells Scout that only staff save, in its own words', () => {
     expect(messagesOf(create({}, scout))).toEqual([
       'Scout and other automated jobs only draft a placement. A staff member checks and saves it.',
@@ -174,6 +191,15 @@ describe('checkNewEngagement', () => {
     ['a leap day', { startDate: '2028-02-29', plannedEndDate: null }, { startDate: '2028-02-29' }],
     ['the first and last dates allowed', { startDate: '2000-01-01', plannedEndDate: '2099-12-31' }, {}],
     ['a reference at the length limit', { billingReference: 'x'.repeat(MAX_BILLING_REFERENCE_LENGTH) }, {}],
+    ['a brief id of 100 characters', { briefId: 'b'.repeat(100) }, { briefId: 'b'.repeat(100) }],
+    ['80 hours a week', { hoursPerWeek: 80 }, { hoursPerWeek: 80 }],
+    ["a client's own pick", { source: 'client_picked' }, { source: 'client_picked' }],
+    ['NXGP-led work', { source: 'nxgp_led' }, { source: 'nxgp_led' }],
+    [
+      'a reference of only control characters',
+      { billingReference: '\u0000\u0007' },
+      { billingReference: null },
+    ],
   ])('accepts %s', (_, change, expected) => {
     const result = create(change)
 
@@ -208,6 +234,7 @@ describe('checkNewEngagement', () => {
     ['currency', { currency: undefined }],
     ['hoursPerWeek', { hoursPerWeek: 0 }],
     ['hoursPerWeek', { hoursPerWeek: MAX_HOURS_PER_WEEK + 1 }],
+    ['hoursPerWeek', { hoursPerWeek: 81 }],
     ['hoursPerWeek', { hoursPerWeek: 300 }],
     ['hoursPerWeek', { hoursPerWeek: 7.5 }],
     ['hoursPerWeek', { hoursPerWeek: '30' }],
@@ -239,6 +266,14 @@ describe('checkNewEngagement', () => {
     [{ billingReference: 'x'.repeat(501) }, 'Keep the invoice or PO reference to 500 characters.'],
     [{ plannedEndDate: '2027-01-03' }, "The planned end can't be before the start date."],
     [{ startDate: '2207-01-04' }, 'Enter the start date as YYYY-MM-DD, between 2000 and 2099.'],
+    [
+      { plannedEndDate: '2027-04-31' },
+      'Enter the planned end as YYYY-MM-DD, between 2000 and 2099, or leave it empty.',
+    ],
+    [
+      { briefId: 'b'.repeat(101) },
+      'Choose the brief this placement came from, or leave it empty for an intro.',
+    ],
   ])('says what to fix for %j', (change, message) => {
     expect(messagesOf(create(change))).toEqual([message])
   })
@@ -280,6 +315,15 @@ describe('checkNewEngagement', () => {
     expect(create({ notes: undefined } as EngagementDraft).ok).toBe(true)
   })
 
+  it('shows a key of 40 characters in full, and cuts one of 41', () => {
+    expect(messagesOf(create(withKey('k'.repeat(40))))).toEqual([
+      `"${'k'.repeat(40)}" is not a placement field.`,
+    ])
+    expect(messagesOf(create(withKey('k'.repeat(41))))).toEqual([
+      `"${'k'.repeat(40)}..." is not a placement field.`,
+    ])
+  })
+
   it('cuts a very long unknown key short in its message, without splitting a character', () => {
     const [long] = messagesOf(create(withKey('k'.repeat(5000))))
     const [emoji] = messagesOf(create(withKey('\u{1F600}'.repeat(50))))
@@ -307,6 +351,9 @@ describe('isIsoDate', () => {
     '2027-00-10',
     '2027-01-32',
     '27-01-04',
+    'x2027-01-04',
+    ' 2027-01-04',
+    '2027-01-04 ',
     '0099-01-01',
     '',
     null,
@@ -425,6 +472,26 @@ describe('status changes', () => {
 describe('updateEngagement', () => {
   const update = (record: Engagement, changes: EngagementDraft, actor: EngagementActor = staff) =>
     updateEngagement(record, changes, actor)
+  const askForRate = {
+    ok: false,
+    problems: [
+      {
+        field: 'rateCents',
+        message: 'Enter the rate again: it means something else for the new type.',
+      },
+    ],
+  }
+  const askIfSame = {
+    ok: false,
+    problems: [
+      {
+        field: 'rateCents',
+        message:
+          'That is the rate from before. Enter the rate for the new type, ' +
+          'or confirm that it stays the same.',
+      },
+    ],
+  }
 
   it('changes the given fields and says which ones changed', () => {
     const result = update(saved(), { rateCents: 10_000, hoursPerWeek: 25 })
@@ -463,14 +530,51 @@ describe('updateEngagement', () => {
     expect(fieldsOf(update(saved(), { startDate: '2027-05-01' }))).toEqual(['plannedEndDate'])
   })
 
-  it('needs the rate again when the type changes, since it means something else', () => {
-    const typeOnly = update(saved(), { type: 'fixed' })
+  it('needs a new rate when the type changes, since it means something else', () => {
     const withRate = update(saved(), { type: 'fixed', rateCents: 2_400_000 })
-    const sameType = update(saved(), { type: 'hourly' })
+    const sameType = update(saved(), { ...draft, type: 'hourly' })
 
-    expect(messagesOf(typeOnly)).toEqual(['Enter the rate again: it means something else for the new type.'])
+    expect(update(saved(), { type: 'fixed' })).toEqual(askForRate)
     expect(withRate.ok && withRate.value.changed).toEqual(['type', 'rateCents'])
     expect(sameType.ok && sameType.value.changed).toEqual([])
+  })
+
+  it.each(['fixed', 'retainer'] as const)(
+    'does not keep the old rate when a form sends every field back with the type %s',
+    (type) => {
+      expect(update(saved(), { ...draft, type })).toEqual(askIfSame)
+      expect(update(saved(), { ...draft, type, rateCents: 9500 })).toEqual(askIfSame)
+      expect(update(saved(), { ...draft, type, rateCents: 9501 }).ok).toBe(true)
+    },
+  )
+
+  it('keeps the same figure for a new type when staff confirm that it really is the same', () => {
+    const sent = { ...draft, type: 'retainer' } as const
+    const result = updateEngagement(saved(), sent, staff, { sameRateConfirmed: true })
+
+    expect(result.ok && result.value.engagement).toMatchObject({
+      type: 'retainer',
+      rateCents: 9500,
+    })
+    expect(result.ok && result.value.changed).toEqual(['type'])
+    expect(result.ok && result.value.event).toMatchObject({
+      type: 'engagement.updated',
+      changed: ['type'],
+    })
+  })
+
+  it('takes the confirmation as a yes and nothing else, and only for a figure that stayed', () => {
+    const sent = { ...draft, type: 'fixed' } as const
+    const confirm = (value: unknown, changes: EngagementDraft = sent) =>
+      updateEngagement(saved(), changes, staff, { sameRateConfirmed: value as boolean })
+
+    expect(updateEngagement(saved(), sent, staff, null as never)).toEqual(askIfSame)
+    for (const value of [false, undefined, 'true', 1, 'yes', {}]) {
+      expect(confirm(value)).toEqual(askIfSame)
+    }
+    expect(confirm(true, { type: 'fixed' })).toEqual(askForRate)
+    expect(confirm(true, { ...sent, rateCents: 2_400_000 }).ok).toBe(true)
+    expect(confirm(true, { ...draft, hoursPerWeek: 25 }).ok).toBe(true)
   })
 
   it.each(['nope', null, 7])('asks only for the type when the new one is not valid: %j', (type) => {
@@ -491,6 +595,12 @@ describe('updateEngagement', () => {
     const result = update(saved(), { clientOrgId: CLIENT, developerUserId: DEV, hoursPerWeek: 20 })
 
     expect(result.ok && result.value.changed).toEqual(['hoursPerWeek'])
+  })
+
+  it('says how to change the status instead', () => {
+    expect(messagesOf(update(saved(), { status: 'active' } as EngagementDraft))).toEqual([
+      'Change the status with its own action, not as an edit.',
+    ])
   })
 
   it('leaves status changes to changeStatus', () => {
@@ -520,6 +630,25 @@ describe('updateEngagement', () => {
     const result = update(record, { ...draft, currency: 'usd', plannedEndDate: '', billingReference: 'PO-9' })
 
     expect(result.ok && result.value.changed).toEqual(['billingReference'])
+  })
+
+  it('reads a brief and dates sent back with spaces as unchanged on a finished placement', () => {
+    const record = saved({ status: 'completed', briefId: 'brief-1' })
+    const sentBack = {
+      ...draft,
+      briefId: ' brief-1 ',
+      currency: ' usd ',
+      startDate: ' 2027-01-04 ',
+      plannedEndDate: '2027-04-30 ',
+      billingReference: 'PO-9',
+    }
+
+    const result = update(record, sentBack)
+
+    expect(result.ok && result.value.changed).toEqual(['billingReference'])
+    expect(messagesOf(update(record, { ...sentBack, startDate: '2027-01-05' }))).toEqual([
+      'This placement is completed, so only its invoice or PO reference can change.',
+    ])
   })
 
   it('reports the lock, not the value, for a bad value in a locked field', () => {
@@ -652,13 +781,17 @@ describe('weeklyAvailability', () => {
   })
 
   it('ignores a bad hours figure on a stored placement', () => {
-    const bad = { ...maya, hoursPerWeek: Number.NaN }
+    for (const hoursPerWeek of [Number.NaN, -10, 0]) {
+      const bad = { ...maya, hoursPerWeek }
 
-    expect(weeklyAvailability(30, [bad, maya], DEV, '2027-02-01').committedHours).toBe(30)
+      expect(weeklyAvailability(30, [bad, maya], DEV, '2027-02-01').committedHours).toBe(30)
+    }
   })
 
   it.each(['2027-02-30', 'tomorrow', ''])('throws on a date that is not YYYY-MM-DD: %j', (date) => {
-    expect(() => weeklyAvailability(30, [maya], DEV, date)).toThrow(RangeError)
+    expect(() => weeklyAvailability(30, [maya], DEV, date)).toThrow(
+      new RangeError(`date must be YYYY-MM-DD, got ${JSON.stringify(date)}`),
+    )
   })
 })
 

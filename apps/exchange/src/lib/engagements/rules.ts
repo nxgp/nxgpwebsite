@@ -448,9 +448,10 @@ export function changeStatus<T extends Engagement>(
  * Edits a placement's details. A field left out, or set to `undefined`, keeps its
  * value; `null` or an empty string clears an optional one. The client and developer
  * can't change, and the status changes only through `changeStatus`. A new type needs
- * the rate entered again, since the rate means something else for each type. A form
- * that always sends every field should clear the rate when the type changes, or the
- * old figure is sent along and kept.
+ * a new rate, since the rate means something else for each type. The old figure counts
+ * as not entered, because a form that sends every field sends it back unchanged. If the
+ * figure really stays the same, staff say so with `sameRateConfirmed`, which a form sets
+ * only from a deliberate control, such as a ticked box next to the rate.
  *
  * Once a placement is completed or cancelled, only its billing reference can change,
  * because invoices can follow later. Only that field is checked then, so a stored
@@ -460,6 +461,7 @@ export function updateEngagement<T extends Engagement>(
   engagement: T,
   changes: EngagementDraft,
   actor: EngagementActor,
+  options: { sameRateConfirmed?: boolean } = {},
 ): RuleResult<{
   engagement: Saved<T>
   event: EngagementEvent | null
@@ -516,6 +518,18 @@ export function updateEngagement<T extends Engagement>(
       problems.push({
         field: 'rateCents',
         message: 'Enter the rate again: it means something else for the new type.',
+      })
+    } else if (
+      newType &&
+      given.rateCents === engagement.rateCents &&
+      options?.sameRateConfirmed !== true
+    ) {
+      // The old figure counts as not entered: a form that sends every field sends it back.
+      problems.push({
+        field: 'rateCents',
+        message:
+          'That is the rate from before. Enter the rate for the new type, ' +
+          'or confirm that it stays the same.',
       })
     }
     const read = readDetails({ ...detailsOf(engagement), ...given })
