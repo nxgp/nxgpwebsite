@@ -691,7 +691,7 @@ describe('files', () => {
 
   it('says how to fix a name or size', () => {
     expect(problems(add(signedEngagement(), { name: 'a/b' }))[0]?.message).toBe(
-      'The file name must be a plain name, without slashes or the characters :*?"<>|.',
+      'The file name must be a plain name, without slashes, line breaks, tabs or the characters :*?"<>|.',
     )
     expect(problems(add(signedEngagement(), { sizeBytes: 0 }))[0]?.message).toBe(
       'The file must be 1 to 1000000 bytes.',
@@ -1199,7 +1199,7 @@ describe('the weekly status note', () => {
     expect(problems(viewStatusNote(drafted(), signedEngagement(), ctx(client)))).toEqual([
       { field: 'note', message: 'The developer has not shared this note yet.' },
     ])
-    expect(ok(viewStatusNote(drafted(), signedEngagement(), ctx(developer)))).toEqual({
+    expect(ok(viewStatusNote(drafted(), signedEngagement(), ctx(developer))).note).toEqual({
       weekStart: '2027-03-08',
       text: draft.text,
       cites: draft.cites,
@@ -1209,7 +1209,7 @@ describe('the weekly status note', () => {
       shared: false,
     })
     const shared = ok(shareStatusNote(drafted(), signedEngagement(), ctx(developer))).note
-    expect(ok(viewStatusNote(shared, signedEngagement(), ctx(client)))).toMatchObject({
+    expect(ok(viewStatusNote(shared, signedEngagement(), ctx(client))).note).toMatchObject({
       aiDrafted: true,
       shared: true,
     })
@@ -1486,7 +1486,7 @@ describe('the whole flow', () => {
       ),
     ).note
     note = ok(shareStatusNote(note, e, ctx(developer))).note
-    expect(ok(viewStatusNote(note, e, ctx(client)))).toMatchObject({
+    expect(ok(viewStatusNote(note, e, ctx(client))).note).toMatchObject({
       aiDrafted: true,
       edited: true,
       shared: true,
@@ -2882,13 +2882,21 @@ describe('fixes after the final review, round 9', () => {
 
 describe('timestamps in pasted logs', () => {
   it.each([
-    'at 2027-03-01T09:00:00+00:00 it failed',
-    'at 2027-03-01T09:00:00.123456+05:30 it failed',
     'at 2027-03-01T09:00:00.000Z it failed',
     'at 2027-03-01 09:00:00+00 it failed',
-    'between 2027-12-31T22:00:00.000-05:00 and 2029-01-01T03:00:00.000Z',
+    'at 2027-03-01 09:00:00 it failed',
+    'between 2027-12-31T22:00:00.000Z and 2029-01-01T03:00:00.000Z',
   ])('leaves %j alone', (text) => {
     expect(hideContactDetails(text)).toEqual({ text, hidden: [], wholeHidden: false })
+  })
+
+  // A time whose digits, with its offset and fraction, come to ten or more reads as a number,
+  // so before the contract these real ones are hidden too: the safe side of the rule.
+  it.each([
+    ['at 2027-03-01T09:00:00+00:00 it failed', 'at 2027-03-01T[hidden] it failed'],
+    ['at 2027-03-01T09:00:00.123456+05:30 it failed', 'at 2027-03-01T[hidden] it failed'],
+  ])('hides %j before the contract', (text, shown) => {
+    expect(hideContactDetails(text)).toMatchObject({ text: shown, hidden: ['phone'] })
   })
 
   it('still hides a phone number stuck to a time', () => {
@@ -3010,5 +3018,145 @@ describe('exact edges from the last mutation run', () => {
       settings,
     )
     expect(due.due).toEqual([])
+  })
+})
+
+describe('status note audit, file names and spoken contact details', () => {
+  const add = (e: unknown, over: object = {}) =>
+    addFile(
+      e,
+      {
+        name: 'spec.pdf',
+        sizeBytes: 100,
+        contentType: 'application/pdf',
+        key: 'abcd1234',
+        ...over,
+      } as never,
+      ctx(developer),
+      settings,
+    )
+  const drafted = (): StatusNote =>
+    ok(
+      draftStatusNote(
+        signedEngagement(),
+        '2027-03-08',
+        { messages: ['msg_1'], commits: ['abc1234'], pullRequests: [], milestones: [] },
+        { text: 'Finished the sync.', cites: [{ kind: 'commit', id: 'abc1234' }] },
+        null,
+        ctx(scout),
+      ),
+    ).note
+
+  it('returns the audit record and the event when staff read a status note', () => {
+    const shared = ok(shareStatusNote(drafted(), signedEngagement(), ctx(developer))).note
+    const read = ok(
+      viewStatusNote(shared, signedEngagement({ disputeOpen: true }), {
+        ...ctx(staff),
+        staffReason: 'Dispute.',
+      }),
+    )
+    expect(read.audit).toEqual({ userId: STAFF, reason: 'Dispute.', at: NOW })
+    expect(read.event).toEqual({ type: 'workroom.staff_viewed', engagementId: 'eng_1' })
+    expect(read.note).toMatchObject({ shared: true, aiDrafted: true })
+    // The people on the engagement leave no staff audit.
+    const mine = ok(viewStatusNote(shared, signedEngagement(), ctx(client)))
+    expect(mine.audit).toBeNull()
+    expect(mine.event).toBeNull()
+  })
+
+  it('refuses a file name with a line break or a tab of any kind', () => {
+    for (const name of ['a\rb.pdf', 'a\tb.pdf', 'a\nb.pdf', 'a\r\nb.pdf']) {
+      expect(fields(add(signedEngagement(), { name }))).toEqual(['name'])
+    }
+    ok(add(signedEngagement(), { name: 'a b.pdf' }))
+  })
+
+  it('reads only real times as times, so a number shaped like one is hidden', () => {
+    for (const number of [
+      'Call 41:55:55.1234',
+      'Call 14:15:55+1234',
+      'Ring 24:00:00.12345',
+      'Call 14:15:55.1234',
+      // Ten digits with an offset, a fraction, or across a range are a number all the same.
+      'Call 21:25:55-1200',
+      'Call 21:25:55+12:00',
+      'Call 21:25:55.12+10',
+      'Call 21:25:55 - 12:34',
+      'Call 21:25:55-12:34',
+      'Call 20:10:12.345678',
+      'Call 2027-03-01 21:25:55-1200',
+      // Hours, minutes and seconds out of range are not a time, so the range breaks.
+      'Call +21:25 - 61:23',
+      // Nor is an offset beyond fourteen hours.
+      'Call +21:25+1530',
+      'Call 21:25:55 - 61:23',
+      'Call 21:25:55-21:73',
+      'Call 21:25:55-12:34:99',
+    ]) {
+      expect(hideContactDetails(number)).toMatchObject({ hidden: ['phone'] })
+    }
+    // A date in front does not let one through.
+    for (const number of ['Call 2027-03-01 14:15:55+1234', 'Call 2027-03-01T14:15:55.1234']) {
+      expect(hideContactDetails(number).hidden).toEqual(['phone'])
+      expect(hideContactDetails(number).text).not.toContain('1234')
+    }
+    for (const time of [
+      'meet at 10:30',
+      'call 23:59',
+      'at 09:15:00 tomorrow',
+      'meeting 9:30-10:15 then',
+      'logged 2027-03-01 09:00:00',
+      'meet 09:00-17:30',
+      'call 09:15+05:30 then',
+      '08:00 to 17:00',
+      'error at 2027-03-01T09:00:00.123Z',
+    ]) {
+      expect(hideContactDetails(time)).toEqual({ text: time, hidden: [], wholeHidden: false })
+    }
+  })
+
+  it('hides the whole address when only the "@" is spelled out', () => {
+    for (const [text, shown] of [
+      ['jane at gmail.com', '[hidden]'],
+      ['Jane.Doe at proton.me', '[hidden]'],
+      ['write jane at gmail.com please', 'write [hidden] please'],
+      ['jane at gmail.com.', '[hidden].'],
+      ['jane99 at example.com', '[hidden]'],
+      ['jane at outlook.co.uk', '[hidden]'],
+      ['jane at yahoo.co.in', '[hidden]'],
+      ['j_doe at company.org', '[hidden]'],
+      ['jane at mail.com', '[hidden]'],
+      ['jane at gmail.com.au', '[hidden]'],
+    ] as const) {
+      const r = hideContactDetails(text)
+      // The domain is also a link, so both kinds are named.
+      expect(r.text).toBe(shown)
+      expect(r.hidden).toContain('email')
+    }
+  })
+
+  it('keeps a sentence that says where, hiding only the link', () => {
+    for (const [text, shown] of [
+      ['look at github.com/foo', 'look at [hidden]'],
+      ['look at github.com', 'look at [hidden]'],
+      ['find it at example.org', 'find it at [hidden]'],
+      ['see you at cafe.de', 'see you at [hidden]'],
+      ['We met at google.com', 'We met at [hidden]'],
+      ['Check it out at foo.com', 'Check it out at [hidden]'],
+      ["I'm at acme.io", "I'm at [hidden]"],
+      ['stuck at step.in', 'stuck at [hidden]'],
+      ['interview at google.com today', 'interview at [hidden] today'],
+      // A path after the domain makes it a link, even after a name.
+      ['jane.doe at example.com/docs', 'jane.doe at [hidden]'],
+      // Not a name to write to: a number, a time, dots after a word, a mail service as a host.
+      ['e.g. at example.com', 'e.g. at [hidden]'],
+      ['wait... at foo.com', 'wait... at [hidden]'],
+      ['meet 10am at google.com', 'meet 10am at [hidden]'],
+      ['room 3 at acme.io', 'room 3 at [hidden]'],
+      ['sign in at mail.google.com', 'sign in at [hidden]'],
+      ['version 1.2 at example.com', 'version 1.2 at [hidden]'],
+    ] as const) {
+      expect(hideContactDetails(text)).toMatchObject({ text: shown, hidden: ['link'] })
+    }
   })
 })

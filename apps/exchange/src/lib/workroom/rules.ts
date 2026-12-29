@@ -401,6 +401,28 @@ const SPELLED_EMAIL = new RegExp(
   `${LOCAL}(?:\\sdot\\s[\\p{L}\\p{N}_%+-]+)*\\sat\\s(?!${NOT_A_NAME}\\sdot\\s)${LABEL}(?:\\sdot\\s${LABEL})*?\\sdot\\s(?:${LINK_ENDINGS})${ENDS}`,
   'gu',
 )
+/** Mail services whose domain after "at" makes the word before it a name. */
+const MAIL_PROVIDERS =
+  '(?:gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|aol|proton|protonmail|pm|zoho|yandex|gmx|mail|fastmail|tutanota|tuta|hey|rediffmail)'
+/**
+ * A local part that reads as a name to write to: letters with a dot or an underscore between
+ * them, or letters and digits together ("jane.doe", "j_doe", "jane99"). A number, a time such
+ * as "10am", or a word with dots after it ("e.g.", "wait...") is not one.
+ */
+const NAME_LIKE =
+  '(?<![\\p{L}\\p{N}._%+-])(?![\\p{N}]+(?:am|pm)?\\s)(?=[\\p{L}\\p{N}._%+-]*\\p{L})(?=[\\p{L}\\p{N}._%+-]*(?:[\\p{L}\\p{N}][._][\\p{L}\\p{N}]|\\p{L}\\p{N}|\\p{N}\\p{L}))[\\p{L}\\p{N}._%+-]*[\\p{L}\\p{N}]'
+/**
+ * An email address with only the "@" spelled out: "jane at gmail.com", "jane.doe at
+ * work.example". The whole address is hidden, not only the domain, so the name does not show.
+ * Only a name-like local part, or a mail service as the domain itself ("outlook.co.uk",
+ * "gmail.com.au", not "mail.google.com"), counts, so "we met at google.com" and "stuck at step.in" keep their
+ * words (the link in them is still hidden). A domain with a path after it is a link
+ * ("jane.doe at example.com/docs").
+ */
+const SPOKEN_AT_EMAIL = new RegExp(
+  `(?:${NAME_LIKE}\\sat\\s${LABEL}(?:\\.${LABEL})*|${LOCAL}\\sat\\s${MAIL_PROVIDERS}(?:\\.com?)?)\\.(?:${LINK_ENDINGS})${ENDS}(?![/.][\\p{L}\\p{N}])`,
+  'gu',
+)
 /** Technology names that look like domains. */
 const NOT_A_LINK = new Set([
   'asp.net',
@@ -499,17 +521,31 @@ const NUMBER_RUN = new RegExp(
  */
 const DAY_WRITTEN =
   '(?:(?:19|20)\\d\\d[-/.]\\d\\d?[-/.]\\d\\d?|\\d\\d?[-/.]\\d\\d?[-/.](?:19|20)\\d\\d)'
+/**
+ * A time of day: hours 00 to 23, minutes and seconds 00 to 59, and no digit just before it.
+ * Only a real time-zone offset is part of it (hours up to 14, minutes 00, 30 or 45):
+ * "14:15:55+05:30" is a time, and in "14:15:55+1234" or "21:25:55-12:34" what follows is
+ * not an offset.
+ */
 const TIME_WRITTEN =
-  '\\d\\d?:\\d\\d(?::\\d\\d(?:\\.\\d{1,6}(?!\\d))?)?(?:z|[+-]\\d\\d(?::?\\d\\d)?(?![\\d]))?'
+  '(?<!\\d)(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d{1,6}(?!\\d))?)?(?:z|[+-](?:0\\d|1[0-4])(?::?(?:00|30|45))?(?!:?\\d))?'
 const NOT_PHONE_PARTS = new RegExp(
   `(?<!\\d${SEP}|\\d[,#])(?:\\d{1,3}(?:,\\d{3})+|${DAY_WRITTEN}(?:\\s?(?:-|to)\\s?${DAY_WRITTEN})?(?:[\\st]${TIME_WRITTEN})?|(?:19|20)\\d\\d\\s?-\\s?(?:19|20)\\d\\d|${TIME_WRITTEN}(?:\\s?-\\s?${TIME_WRITTEN})?|[$€£₹]\\s?\\d[\\d,.]*)(?!${SEP}\\d|[,#]\\d)`,
   'gu',
 )
-/** Money and thousands of ten digits or more could be a phone number, so they are not covered. */
-const coverPart = (part: string) =>
-  /^(?:[$€£₹]|\d{1,3},)/u.test(part) && part.replace(/\D/g, '').length >= 10
-    ? part
-    : 'x'.repeat(part.length)
+/** A time, or a range of two, with any offset and fraction it has: all of it is counted. */
+const TIME_IN_PART = new RegExp(`${TIME_WRITTEN}(?:\\s?-\\s?${TIME_WRITTEN})?`, 'gu')
+/**
+ * Money and thousands of ten digits or more could be a phone number, and so could a time:
+ * a time (or a range of two) whose digits, with its offset and fraction, come to ten or more
+ * is read as a number, also after a date ("Call 14:15:55-1200", "21:25:55 - 12:34"). Some
+ * real times are then hidden before the contract ("14:15:55+05:30"), which is the safe side.
+ */
+function coverPart(part: string): string {
+  const money = /^(?:[$€£₹]|\d{1,3},)/u.test(part) && part.replace(/\D/g, '').length >= 10
+  const longTime = (part.match(TIME_IN_PART) ?? []).some((t) => t.replace(/\D/g, '').length >= 10)
+  return money || longTime ? part : 'x'.repeat(part.length)
+}
 /** A package version after "@", in "typescript@5.4.5" and "pkg@1.2.3-beta.1". */
 const VERSION_TAG = new RegExp(`@(?!${IPV4})${VERSION}`, 'gu')
 /** Machine addresses and decimals, which a run on its own can be. */
@@ -616,6 +652,7 @@ export function hideContactDetails(raw: string): Hidden {
       PAYMENT_SUFFIX.test(found.replace(/\s/g, '')) ? 'payment' : 'email',
     ),
     ...spansOf(folded, SPELLED_EMAIL, () => 'email'),
+    ...spansOf(folded, SPOKEN_AT_EMAIL, () => 'email'),
     ...spansOf(folded, CASHTAG, () => 'payment'),
     ...spansOf(folded, IBAN, (found) =>
       (found.match(/\d/g)?.length ?? 0) >= 10 ? 'payment' : null,
@@ -1176,10 +1213,11 @@ export function addFile(
   const nameProblem = textProblem(name, MAX_FILE_NAME_LENGTH)
   if (nameProblem !== null) {
     problems.push({ field: 'name', message: `The file name ${nameProblem}` })
-  } else if (BAD_NAME.test(name as string) || (name as string).includes('\n')) {
+  } else if (BAD_NAME.test(name as string) || /[\r\n\t]/.test(name as string)) {
     problems.push({
       field: 'name',
-      message: 'The file name must be a plain name, without slashes or the characters :*?"<>|.',
+      message:
+        'The file name must be a plain name, without slashes, line breaks, tabs or the characters :*?"<>|.',
     })
   } else if ((name as string).trim() !== name) {
     problems.push({ field: 'name', message: 'The file name must not start or end with a space.' })
@@ -1776,13 +1814,14 @@ export type NoteView = {
 /**
  * A note as someone on the engagement sees it. The client sees it only once the developer has
  * shared it; the developer sees the draft too. Staff who may open the Workroom see what the
- * client sees. It always says it was drafted by Scout.
+ * client sees. It always says it was drafted by Scout. For staff, the audit record and the
+ * `workroom.staff_viewed` event come back with it, to be written with the read.
  */
 export function viewStatusNote(
   note: unknown,
   engagement: unknown,
   context: Context & { staffReason?: unknown },
-): RuleResult<NoteView> {
+): RuleResult<{ note: NoteView; audit: Access['audit']; event: WorkroomEvent | null }> {
   const read = readNote(note)
   if (read === null) return fail('note', 'The note could not be read.')
   const access = workroomAccess(engagement, context)
@@ -1795,13 +1834,18 @@ export function viewStatusNote(
   return {
     ok: true,
     value: {
-      weekStart: read.weekStart,
-      text: read.text,
-      cites: read.cites.map((c) => ({ kind: c.kind, id: c.id })),
-      sourceCounts: { ...read.sourceCounts },
-      aiDrafted: true,
-      edited: read.editedBy !== null,
-      shared: read.sharedAt !== null,
+      note: {
+        weekStart: read.weekStart,
+        text: read.text,
+        cites: read.cites.map((c) => ({ kind: c.kind, id: c.id })),
+        sourceCounts: { ...read.sourceCounts },
+        aiDrafted: true,
+        edited: read.editedBy !== null,
+        shared: read.sharedAt !== null,
+      },
+      // A staff read is written to the audit log with its reason, as for a file.
+      audit: access.value.audit,
+      event: access.value.event,
     },
   }
 }
