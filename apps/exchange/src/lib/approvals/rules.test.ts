@@ -1482,15 +1482,25 @@ describe('warnings', () => {
         pair(),
         { item: null, engagement: hourly() },
         null as never,
-        { item: timesheet({ id: 'odd', hours: 0 }), engagement: hourly() },
-        pair(timesheet({ id: 'ts_2' }), hourly({ id: 'eng_9' })),
-        pair(timesheet({ id: 'ts_3' }), fixed()),
-        pair(timesheet({ id: 'ts_4' }), hourly({ clientOrgId: OTHER_BUYER })),
-        pair(timesheet({ id: 'ts_5' }), hourly({ developerUserId: OTHER_DEV })),
-        pair(timesheet({ id: 'ts_6' }), null as never),
-        pair(timesheet({ id: 'future', submittedAt: at(NOW, 2) })),
-        pair(timesheet({ id: 'dup' })),
-        pair(timesheet({ id: 'dup' })),
+        {
+          item: timesheet({ id: 'odd', weekStart: '2027-01-04', hours: 0 }),
+          engagement: hourly(),
+        },
+        pair(timesheet({ id: 'ts_2', weekStart: '2027-01-11' }), hourly({ id: 'eng_9' })),
+        pair(timesheet({ id: 'ts_3', weekStart: '2027-01-18' }), fixed()),
+        pair(
+          timesheet({ id: 'ts_4', weekStart: '2027-01-25' }),
+          hourly({ clientOrgId: OTHER_BUYER }),
+        ),
+        pair(
+          timesheet({ id: 'ts_5', weekStart: '2027-02-01' }),
+          hourly({ developerUserId: OTHER_DEV }),
+        ),
+        pair(timesheet({ id: 'ts_6', weekStart: '2027-02-08' }), null as never),
+        pair(timesheet({ id: 'future', weekStart: '2027-02-15', submittedAt: at(NOW, 2) })),
+        pair(timesheet({ id: 'dup', weekStart: '2027-02-22' })),
+        // A week of its own for the twin, so only the id makes them the same.
+        pair(timesheet({ id: 'dup', weekStart: '2027-03-15' })),
       ],
       '2027-03-07T06:00:00Z',
       settings,
@@ -1802,7 +1812,7 @@ describe('auto-approval', () => {
     const result = autoApprovals(
       [
         pair(warned()),
-        pair(timesheet({ id: 'not_warned' })),
+        pair(timesheet({ id: 'not_warned', weekStart: '2027-01-04' })),
         pair(
           warned({
             id: 'not_due',
@@ -1811,19 +1821,28 @@ describe('auto-approval', () => {
             submittedBy: DEV,
           }),
         ),
-        pair(warned({ id: 'over', hours: 31, amountCents: 186000 })),
-        pair(warned({ id: 'cancelled' }), hourly({ status: 'cancelled' })),
+        pair(warned({ id: 'over', weekStart: '2027-01-11', hours: 31, amountCents: 186000 })),
+        pair(warned({ id: 'cancelled', weekStart: '2027-01-18' }), hourly({ status: 'cancelled' })),
         pair(
           warned({
             id: 'queried',
+            weekStart: '2027-01-25',
             status: 'queried',
             response: { at: NOW, by: APPROVER, reason: 'Why?' },
           }),
         ),
-        pair(warned({ id: 'approved', status: 'approved', approval: approval() })),
+        pair(
+          warned({
+            id: 'approved',
+            weekStart: '2027-02-01',
+            status: 'approved',
+            approval: approval(),
+          }),
+        ),
         { item: { nope: 1 }, engagement: hourly() },
-        pair(warned({ id: 'dup' })),
-        pair(warned({ id: 'dup' })),
+        pair(warned({ id: 'dup', weekStart: '2027-02-08' })),
+        // A week of its own for the twin, so only the id makes them the same.
+        pair(warned({ id: 'dup', weekStart: '2027-03-15' })),
       ],
       AFTER,
       settings,
@@ -3070,12 +3089,18 @@ describe('edges the mutation run found', () => {
     const result = autoApprovals(
       [
         {
-          item: answered({ id: 'a', status: 'approved', approval: approval() }),
+          item: answered({
+            id: 'a',
+            weekStart: '2027-01-04',
+            status: 'approved',
+            approval: approval(),
+          }),
           engagement: hourly(),
         },
         {
           item: answered({
             id: 'q',
+            weekStart: '2027-01-11',
             status: 'queried',
             response: { at: NOW, by: APPROVER, reason: 'Why?' },
           }),
@@ -3440,5 +3465,187 @@ describe('edges the mutation run found', () => {
       'engagement',
     ])
     expect(viewItem(milestone(), fixed(), client, settings).ok).toBe(true)
+  })
+})
+
+describe('the developer, the currency and the week', () => {
+  const DUE = '2027-03-09T06:00:00.000Z'
+  const AFTER = '2027-03-09T06:00:00Z'
+  const warned = (over: object = {}) =>
+    timesheet({
+      warnings: [
+        { at: '2027-03-07T06:05:00.000Z', hoursBefore: 48, forDueAt: DUE },
+        { at: '2027-03-08T18:05:00.000Z', hoursBefore: 12, forDueAt: DUE },
+      ],
+      ...over,
+    })
+  // The developer, who also belongs to the client as an approver or an owner.
+  const selfApprover: ApprovalActor = {
+    role: 'client',
+    userId: DEV,
+    orgId: BUYER,
+    membership: 'approver',
+  }
+  const selfOwner: ApprovalActor = { ...selfApprover, membership: 'owner' }
+  const SELF = 'You are the developer on this engagement. Another approver at the client decides.'
+
+  it('does not let the developer approve or send back their own timesheet', () => {
+    for (const actor of [selfApprover, selfOwner]) {
+      expect(problems(approveTimesheet(timesheet(), hourly(), ctx(actor)))).toEqual([
+        { field: 'actor', message: SELF },
+      ])
+      expect(problems(queryTimesheet(timesheet(), hourly(), 'Why?', ctx(actor)))).toEqual([
+        { field: 'actor', message: SELF },
+      ])
+    }
+    ok(approveTimesheet(timesheet(), hourly(), ctx(client)))
+  })
+
+  it('does not let the developer approve or send back their own milestone', () => {
+    for (const actor of [selfApprover, selfOwner]) {
+      expect(problems(approveMilestone(milestone(), fixed(), ctx(actor)))).toEqual([
+        { field: 'actor', message: SELF },
+      ])
+      expect(
+        problems(requestMilestoneChanges(milestone(), fixed(), 'Not yet.', ctx(actor))),
+      ).toEqual([{ field: 'actor', message: SELF }])
+    }
+  })
+
+  it('does not read a stored item the developer approved or answered themself', () => {
+    expect(
+      readTimesheet(timesheet({ status: 'approved', approval: approval(undefined, DEV) })),
+    ).toBeNull()
+    expect(
+      readTimesheet(
+        timesheet({ status: 'queried', response: { at: NOW, by: DEV, reason: 'Why?' } }),
+      ),
+    ).toBeNull()
+    expect(
+      readMilestone(milestone({ status: 'approved', approval: approval(undefined, DEV) })),
+    ).toBeNull()
+    expect(readTimesheet(timesheet({ status: 'approved', approval: approval() }))).not.toBeNull()
+    expect(
+      readTimesheet(timesheet({ status: 'approved', approval: approval(undefined, null) })),
+    ).not.toBeNull()
+  })
+
+  it('does not warn about or auto-approve an item in another currency', () => {
+    const usd = hourly({ currency: 'USD' })
+    const auto = autoApprovals([{ item: warned(), engagement: usd }], AFTER, settings)
+    expect(auto.ready).toEqual([])
+    expect(auto.failures).toEqual([{ index: 0, itemId: 'ts_1' }])
+    const due = warningsDue(
+      [{ item: timesheet(), engagement: usd }],
+      '2027-03-07T06:00:00Z',
+      settings,
+    )
+    expect(due.due).toEqual([])
+    expect(due.failures).toEqual([{ index: 0, itemId: 'ts_1' }])
+    expect(fields(viewItem(timesheet(), usd, client, settings))).toEqual(['engagement'])
+    expect(fields(viewItem(milestone(), fixed({ currency: 'USD' }), client, settings))).toEqual([
+      'engagement',
+    ])
+    ok(viewItem(timesheet(), hourly(), client, settings))
+  })
+
+  it('auto-approves neither of two timesheets for the same week', () => {
+    const result = autoApprovals(
+      [
+        { item: warned({ id: 'ts_a' }), engagement: hourly() },
+        { item: warned({ id: 'ts_b' }), engagement: hourly() },
+      ],
+      AFTER,
+      settings,
+    )
+    expect(result.ready).toEqual([])
+    expect(result.failures).toEqual([
+      { index: 0, itemId: 'ts_a' },
+      { index: 1, itemId: 'ts_b' },
+    ])
+    const warnings = warningsDue(
+      [
+        { item: timesheet({ id: 'ts_a' }), engagement: hourly() },
+        { item: timesheet({ id: 'ts_b' }), engagement: hourly() },
+      ],
+      '2027-03-07T06:00:00Z',
+      settings,
+    )
+    expect(warnings.due).toEqual([])
+    expect(warnings.failures.map((f) => f.itemId)).toEqual(['ts_a', 'ts_b'])
+  })
+
+  it('auto-approves neither of two milestones with one id', () => {
+    const due = (over: object) =>
+      milestone({
+        submittedAt: '2027-02-01T09:00:00.000Z',
+        warnings: [
+          { at: '2027-02-05T09:00:00.000Z', hoursBefore: 48, forDueAt: '2027-02-08T09:00:00.000Z' },
+        ],
+        ...over,
+      })
+    const result = autoApprovals(
+      [
+        { item: due({ id: 'ms_x' }), engagement: fixed() },
+        { item: due({ id: 'ms_x' }), engagement: fixed() },
+      ],
+      '2027-02-09T09:00:00Z',
+      settings,
+    )
+    expect(result.ready).toEqual([])
+    expect(result.failures.map((f) => f.itemId)).toEqual(['ms_x', 'ms_x'])
+  })
+
+  it('says so when an item is in another currency than its engagement', () => {
+    expect(problems(viewItem(timesheet(), hourly({ currency: 'USD' }), client, settings))).toEqual([
+      {
+        field: 'engagement',
+        message:
+          'This item is in another currency than its engagement, so staff have to look at it.',
+      },
+    ])
+  })
+
+  it('still auto-approves the same week on two engagements, and a milestone beside a timesheet', () => {
+    const result = autoApprovals(
+      [
+        { item: warned({ id: 'ts_a' }), engagement: hourly() },
+        {
+          item: warned({ id: 'ts_b', engagementId: 'eng_2' }),
+          engagement: hourly({ id: 'eng_2' }),
+        },
+      ],
+      AFTER,
+      settings,
+    )
+    expect(result.ready.map((r) => r.itemId)).toEqual(['ts_a', 'ts_b'])
+  })
+
+  it('stops a formula behind spaces or other blank characters', () => {
+    const approvedAt = '2027-03-06T09:00:00.000Z'
+    const done = (id: string, reference: string) =>
+      timesheet({
+        id,
+        weekStart: weekFor(`csv-${id}`),
+        status: 'approved',
+        approval: approval(approvedAt),
+        invoice: mark('2027-03-07T09:00:00Z', reference),
+      })
+    const result = ok(
+      financeExport(
+        [
+          done('a', ' =HYPERLINK("http://x.example","go")'),
+          done('b', '  +SUM(1,2)'),
+          done('c', '\u00a0-2+3'),
+          done('d', 'INV 1001'),
+        ],
+        { only: 'all' },
+        ctx(staff),
+      ),
+    )
+    expect(result.csv).toContain(`"' =HYPERLINK(""http://x.example"",""go"")"`)
+    expect(result.csv).toContain(`"'  +SUM(1,2)"`)
+    expect(result.csv).toContain(`'\u00a0-2+3`)
+    expect(result.csv).toContain(',INV 1001,')
   })
 })

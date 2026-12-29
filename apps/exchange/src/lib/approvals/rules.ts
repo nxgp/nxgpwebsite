@@ -374,6 +374,8 @@ function readCommon(value: Record<string, unknown>): Common | null {
     ) {
       return null
     }
+    // The developer can't have answered for their own work.
+    if (response.by === developerUserId) return null
     readResponse = { at: response.at as string, by: response.by, reason: response.reason as string }
   }
   let readApproval: Approval | null = null
@@ -387,6 +389,8 @@ function readCommon(value: Record<string, unknown>): Common | null {
     }
     // A person approved it, or the timer did: exactly one of the two.
     if (approval.auto ? approval.by !== null : !isId('usr', approval.by)) return null
+    // Nor approved it.
+    if (approval.by === developerUserId) return null
     readApproval = {
       at: approval.at as string,
       by: approval.by as UserId | null,
@@ -631,6 +635,13 @@ function asClientApprover(actor: ApprovalActor, engagement: ApprovalEngagement):
     return {
       field: 'actor',
       message: 'This person does not act for the client on this engagement.',
+    }
+  }
+  // A developer who also belongs to the client can't answer for their own work.
+  if (actor.userId === engagement.developerUserId) {
+    return {
+      field: 'actor',
+      message: 'You are the developer on this engagement. Another approver at the client decides.',
     }
   }
   if (!isIn(APPROVER_ROLES, actor.membership)) {
@@ -1174,12 +1185,21 @@ export function warningsDue(
   return { due, failures }
 }
 
+/**
+ * How often each key of `itemKeys` comes up among the pairs: an item's own id and, for a
+ * timesheet, its engagement and week. Two rows with one id, or two timesheets for one week,
+ * are both left out, as `submitTimesheet` allows one timesheet a week.
+ */
 function countIds(pairs: readonly Pair[]): Map<string, number> {
   const ids = new Map<string, number>()
   for (const pair of pairs as unknown[]) {
     const item = isRecord(pair) && isRecord(pair.item) ? pair.item : null
-    const key = item === null ? null : `${String(item.kind)}:${String(item.id)}`
-    if (key !== null) ids.set(key, (ids.get(key) ?? 0) + 1)
+    if (item === null) continue
+    const keys = [`${String(item.kind)}:${String(item.id)}`]
+    if (item.kind === 'timesheet') {
+      keys.push(`week:${String(item.engagementId)}:${String(item.weekStart)}`)
+    }
+    for (const key of keys) ids.set(key, (ids.get(key) ?? 0) + 1)
   }
   return ids
 }
@@ -1191,13 +1211,15 @@ function readPair(
 ): { item: ApprovalItem; engagement: ApprovalEngagement } | null {
   if (!isRecord(pair)) return null
   const item = readItem(pair.item)
-  if (item === null || (ids.get(`${item.kind}:${item.id}`) ?? 0) > 1) return null
+  if (item === null || itemKeys(item).some((key) => (ids.get(key) ?? 0) > 1)) return null
   const engagement = readEngagement(pair.engagement)
   if (
     engagement === null ||
     engagement.id !== item.engagementId ||
     engagement.clientOrgId !== item.clientOrgId ||
     engagement.developerUserId !== item.developerUserId ||
+    // An item in another currency can't be answered or counted, so it is never auto-approved.
+    engagement.currency !== item.currency ||
     engagement.type !== (item.kind === 'timesheet' ? 'hourly' : 'fixed')
   ) {
     return null
@@ -1503,6 +1525,12 @@ export function viewItem(
   ) {
     return fail('engagement', 'The engagement could not be read.')
   }
+  if (e.currency !== read.currency) {
+    return fail(
+      'engagement',
+      'This item is in another currency than its engagement, so staff have to look at it.',
+    )
+  }
   const sees =
     isRecord(viewer) &&
     ((viewer.role === 'client' && viewer.orgId === e.clientOrgId && isId('usr', viewer.userId)) ||
@@ -1657,7 +1685,8 @@ export type FinanceExport = {
 
 /** A cell for a spreadsheet: quoted when it needs to be, and never read as a formula. */
 function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  // A formula can hide behind spaces or other blank characters, such as " =HYPERLINK(...)".
+  const safe = /^[\s\p{Cc}\p{Cf}]*[=+\-@]|^[\t\r]/u.test(value) ? `'${value}` : value
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
