@@ -11,6 +11,7 @@
  *               in the body. Each app shell preview (/exchange/shells/*) answers
  *               200 with its skip link, main region, nav and Ask Scout, without
  *               the public entry points; an unknown shell page answers 404.
+ *               /exchange/talent (NXGP-40) serves its sample list, and filters by URL.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -146,6 +147,19 @@ await withServer('true', async (base) => {
     await missing.text()
     check(missing.status === 404, `flag on: GET ${p} returned ${missing.status}, want 404`)
   }
+
+  // The talent list (NXGP-40).
+  const talent = await fetch(base + '/exchange/talent', { redirect: 'manual' })
+  const list = await talent.text()
+  const filtered = await (await fetch(base + '/exchange/talent?track=mobile')).text()
+  const cards = (html) => html.split('<article').length - 1
+  check(talent.status === 200, `flag on: GET /exchange/talent returned ${talent.status}, want 200`)
+  check(list.includes('>Skip to content</a>') && list.includes('<main id="content"'), 'flag on: talent has no skip link or main')
+  check(list.includes('Sample data.'), 'flag on: talent has no sample data notice')
+  check(cards(list) > 0, 'flag on: talent has no cards')
+  check(cards(filtered) > 0 && cards(filtered) < cards(list), 'flag on: a filtered talent URL does not give fewer cards')
+  check(!list.includes('>Apply as a developer</a>'), 'flag on: talent shows the public entry points')
+  check(talent.headers.get('x-robots-tag') === 'noindex, nofollow', 'flag on: talent is missing X-Robots-Tag')
 })
 
 if (failures.length) {
@@ -153,5 +167,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points and ${SHELLS.length} shell pages`,
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points, ${SHELLS.length} shell pages and the talent list`,
 )

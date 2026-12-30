@@ -33,7 +33,7 @@ describe('ClientShell', () => {
     expect(render()).toMatch(/<a href="\/exchange\/shells\/client" aria-current="page"[^>]*>Home<\/a>/)
     segment.value = 'talent'
     const html = render()
-    expect(html).toMatch(/<a href="\/exchange\/shells\/client\/talent" aria-current="page"[^>]*>Talent<\/a>/)
+    expect(html).toMatch(/<a href="\/exchange\/talent" aria-current="page"[^>]*>Talent<\/a>/)
     expect(count(html, 'aria-current="page"')).toBe(1)
   })
 

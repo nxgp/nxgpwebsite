@@ -1,7 +1,7 @@
 // The three app shells and their navigation (NXGP-20). Nav items are placeholders until each
 // page's own story builds it: every item links to a placeholder page inside the same shell, under
-// the temporary /exchange/shells/* preview routes. Remove those routes before launch, once
-// NXGP-21 and NXGP-22 mount the shells on real routes.
+// the temporary /exchange/shells/* preview routes, except an item with its own `href`. Remove
+// those routes before launch, once NXGP-21 and NXGP-22 mount the shells on real routes.
 
 export type ShellKind = 'client' | 'developer' | 'ops'
 
@@ -11,6 +11,8 @@ export type ShellPageInfo = {
   label: string
   /** Short neutral text beside a sidebar item, for example "Later". */
   meta?: string
+  /** The nav link to a page that has its real route, basePath included. Only the nav uses it. */
+  href?: string
 }
 
 type ShellConfig = {
@@ -30,7 +32,7 @@ export const SHELLS: Readonly<Record<ShellKind, ShellConfig>> = {
     navLabel: 'Exchange',
     items: [
       { slug: 'home', label: 'Home' },
-      { slug: 'talent', label: 'Talent' },
+      { slug: 'talent', label: 'Talent', href: '/exchange/talent' },
       { slug: 'software', label: 'Software' },
       { slug: 'how-vetting-works', label: 'How vetting works' },
     ],
@@ -82,7 +84,7 @@ export function findPage(kind: ShellKind, segment: string | null): ShellPageInfo
 export function navItemsFor(kind: ShellKind, currentSlug: string | undefined) {
   return SHELLS[kind].items.map((item) => ({
     label: item.label,
-    href: pageHref(kind, item.slug),
+    href: item.href ?? pageHref(kind, item.slug),
     current: item.slug === currentSlug,
     meta: item.meta,
   }))
