@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { createRef } from 'react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations } from '../../test/axe'
@@ -15,6 +16,12 @@ describe('ScoutLauncher', () => {
     expect(mark).toHaveTextContent('S')
     expect(mark).toHaveClass('bg-accent', 'text-surface', 'text-app-label', 'tracking-normal', 'font-semibold', 'size-5')
     await expectNoAxeViolations(container)
+  })
+
+  it('passes ref to the button, so a dialog can return focus to it', () => {
+    const ref = createRef<HTMLButtonElement>()
+    render(<ScoutLauncher variant="dark" ref={ref} />)
+    expect(ref.current).toBe(screen.getByRole('button', { name: 'Ask Scout' }))
   })
 
   it('fires onClick on Enter and Space', async () => {
