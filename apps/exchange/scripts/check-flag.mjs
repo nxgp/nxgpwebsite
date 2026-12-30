@@ -118,14 +118,42 @@ await withServer('true', async (base) => {
   const res = await fetch(base + '/exchange', { redirect: 'manual' })
   check(res.status === 200, `flag on: GET /exchange returned ${res.status}, want 200`)
   const body = await res.text()
-  check(body.includes('Nx Exchange'), 'flag on: GET /exchange has no page content')
+  const h1 = body.match(/<h1\b[^>]*>(.*?)<\/h1>/)?.[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ')
+  check(h1 === 'Vetted contract developers. Backed by NXGP.', `flag on: GET /exchange h1 is "${h1}"`)
+  const form = body.match(/<form\b[^>]*>/)?.[0] ?? ''
+  check(
+    form.includes('method="get"') && form.includes('action="/exchange/talent"'),
+    'flag on: GET /exchange has no GET search form to /exchange/talent',
+  )
+  check(/<input\b[^>]*\sname="q"/.test(body), 'flag on: GET /exchange has no "q" search input')
   for (const label of ['Apply as a developer', 'Sign in', 'Post a brief']) {
     check(body.includes(`>${label}</a>`), `flag on: GET /exchange is missing the "${label}" link`)
   }
+  check(!body.includes('Coming soon'), 'flag on: GET /exchange still says "Coming soon"')
   check(
     res.headers.get('x-robots-tag') === 'noindex, nofollow',
     'flag on: GET /exchange is missing X-Robots-Tag',
   )
+  for (const [key, value] of [
+    ['property="og:image"', 'https://nxgp.io/og.png'],
+    ['property="og:image:width"', '1200'],
+    ['property="og:image:height"', '630'],
+    ['property="og:image:alt"', 'Nx Growth Partners logo'],
+    ['property="og:url"', 'https://nxgp.io/exchange'],
+    ['name="twitter:card"', 'summary_large_image'],
+    ['name="twitter:image"', 'https://nxgp.io/og.png'],
+    ['name="twitter:image:alt"', 'Nx Growth Partners logo'],
+    ['name="robots"', 'noindex, nofollow'],
+  ]) {
+    check(body.includes(`<meta ${key} content="${value}"`), `flag on: GET /exchange meta ${key} is not "${value}"`)
+  }
+  // Links that leave the app must stay absolute: the base path must never be put in front of them.
+  for (const href of ['https://nxgp.io/', 'https://nxgp.io/discuss-a-project', 'https://nxgp.io/privacy']) {
+    check(body.includes(`href="${href}"`), `flag on: GET /exchange has no link to ${href}`)
+  }
+  for (const href of ['/exchange/discuss-a-project', '/exchange/privacy']) {
+    check(!body.includes(`href="${href}`), `flag on: GET /exchange links to ${href}`)
+  }
 
   for (const { path: p, nav } of SHELLS) {
     const shell = await fetch(base + p, { redirect: 'manual' })
