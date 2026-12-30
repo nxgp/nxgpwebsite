@@ -77,8 +77,8 @@ panel (it does not fail the build). Keyboard behaviour is tested with
 - `ScoutAnswer`: an answer with its sources as chips, or "Sources: none found". `sources` is required.
 - `ConfirmCard`: confirm before Scout sends, books, publishes or changes a record, in pending, confirmed and cancelled states.
 - `ScoutLauncher`: the "Ask Scout" launcher, light for headers and dark for sidebars. Renders `<a>` with `href`, otherwise a button that opens the Scout dialog. `compact` shows only the S mark below `sm`, keeping the 44px target and the name.
-- `ScoutDialog`: Scout's panel as a native modal `<dialog>`: full screen on phones, a right-hand drawer from `md`. Closes on the Close button, Esc and a click outside; focus returns to the opener. UI only: the default body says Scout is unavailable.
-- `AskScout`: a `ScoutLauncher` wired to a `ScoutDialog`. The app shells use this.
+- `ScoutDialog`: Scout's panel as a native modal `<dialog>`: full screen on phones, a right-hand drawer from `md`. Closes on the Close button, Esc and a click outside; focus returns to `returnFocusRef` if given, otherwise to the element that had focus when it opened. Safari does not focus a clicked button, so pass the launcher. UI only: the default body says Scout is unavailable.
+- `AskScout`: a `ScoutLauncher` wired to a `ScoutDialog`, passing the launcher as `returnFocusRef` so focus comes back to it in every browser. The app shells use this.
 
 `states`:
 

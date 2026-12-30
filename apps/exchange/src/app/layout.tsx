@@ -3,7 +3,6 @@ import { notFound } from 'next/navigation'
 import { connection } from 'next/server'
 import type { ReactNode } from 'react'
 import { isExchangeEnabled } from '../lib/flags'
-import { ExchangeHeader } from './ExchangeHeader'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -20,12 +19,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   await connection()
   if (!isExchangeEnabled()) notFound()
 
+  // No header here: the public pages add the entry points in (public)/layout.tsx, and the app
+  // shells under shells/ bring their own header or sidebar.
   return (
     <html lang="en">
-      <body>
-        <ExchangeHeader />
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   )
 }
