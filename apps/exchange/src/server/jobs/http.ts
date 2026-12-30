@@ -5,6 +5,13 @@ import { readWorkerSecret } from './env'
 import { verify } from './signature'
 import { runWorker } from './worker'
 
+// Timeouts nest, so a normal run never looks like a failure: the worker stops
+// claiming after 8 s (WORKER_BUDGET_MS), the jobs-kick function gives up on the
+// route after 10 s, and pg_net waits 15 s for the function. The route's
+// maxDuration (60 s) only covers a step that overruns the budget.
+export const WORKER_BUDGET_MS = 8_000
+const MAX_JOBS = 25
+
 export type WorkerRequestDeps = {
   isEnabled?: () => boolean
   env?: Record<string, string | undefined>
@@ -64,7 +71,12 @@ export async function handleWorkerRequest(req: Request, deps: WorkerRequestDeps 
   }
 
   try {
-    const counts = await run({ dbFor: (jobName) => createJobsSupabase(jobName, env), now })
+    const counts = await run({
+      dbFor: (jobName) => createJobsSupabase(jobName, env),
+      now,
+      budgetMs: WORKER_BUDGET_MS,
+      maxJobs: MAX_JOBS,
+    })
     return Response.json(
       { relayed: counts.relayed, succeeded: counts.succeeded, retried: counts.retried, dead: counts.dead },
       { headers: { 'Cache-Control': 'no-store' } },

@@ -147,7 +147,9 @@ begin
       'x-nxgp-jobs-timestamp', v_ts,
       'x-nxgp-jobs-signature', v_sig
     ),
-    timeout_milliseconds := 5000
+    -- Timeouts nest, so a normal run never looks like a failure: the worker
+    -- stops after 8 s, the kicker gives up on it after 10 s, and this waits 15 s.
+    timeout_milliseconds := 15000
   );
   return true;
 end

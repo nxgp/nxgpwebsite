@@ -139,8 +139,8 @@ create temp table req as
   from net.http_request_queue where url like 'https://jobs-kick.example.test/%';
 select results_eq(
   $$ select method::text, url, timeout_milliseconds, convert_from(body, 'UTF8')::jsonb from req $$,
-  $$ values ('POST'::text, 'https://jobs-kick.example.test/functions/v1/jobs-kick'::text, 5000, '{}'::jsonb) $$,
-  'it is a POST to the Vault URL with an empty JSON body and a 5 second timeout'
+  $$ values ('POST'::text, 'https://jobs-kick.example.test/functions/v1/jobs-kick'::text, 15000, '{}'::jsonb) $$,
+  'it is a POST to the Vault URL with an empty JSON body and a 15 second timeout (above the kicker 10 s and the worker 8 s)'
 );
 select is(
   (select array_agg(k order by k) from (select jsonb_object_keys(headers) k from req) t),

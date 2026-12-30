@@ -14,6 +14,8 @@ import { sign, verify } from './signature.ts'
 
 const WORKER_PATH_SUFFIX = '/exchange/api/jobs/worker'
 const SKEW_SECONDS = 120
+// Timeouts nest: the worker stops after 8 s, this gives up on it after 10 s, and
+// pg_net (jobs.kick_worker) waits 15 s for this function.
 const TIMEOUT_MS = 10_000
 
 const empty = (status: number, headers?: Record<string, string>) => new Response(null, { status, headers })

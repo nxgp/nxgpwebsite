@@ -127,6 +127,12 @@ describe('handleWorkerRequest', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
+  it('gives the worker an 8 second budget and at most 25 jobs (8 s < the kicker\'s 10 s < pg_net\'s 15 s)', async () => {
+    const { all, run } = deps()
+    await handleWorkerRequest(await request(), all)
+    expect(run.mock.calls[0]![0]).toMatchObject({ budgetMs: 8_000, maxJobs: 25 })
+  })
+
   it('hands the worker a dbFor that makes secret-key clients named for the job', async () => {
     const { all, run } = deps()
     await handleWorkerRequest(await request(), all)

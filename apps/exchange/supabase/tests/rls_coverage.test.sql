@@ -117,9 +117,9 @@ select is_empty(
 );
 select is_empty(
   $$ select p.oid::regprocedure::text from pg_proc p
-     where p.pronamespace in ('app'::regnamespace, 'jobs'::regnamespace)
+     where p.pronamespace in ('public'::regnamespace, 'app'::regnamespace, 'jobs'::regnamespace)
        and (p.prosrc ~* 'bypass' or p.prosrc ~* 'vercel') $$,
-  'no function in app or jobs mentions a bypass or Vercel'
+  'no function in public, app or jobs mentions a bypass or Vercel'
 );
 -- A platform default we can't change, recorded so that a change shows up: Supabase
 -- grants usage on net to anon and authenticated, and they can read the requests

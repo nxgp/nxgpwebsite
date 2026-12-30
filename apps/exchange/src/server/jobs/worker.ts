@@ -25,7 +25,15 @@ export type WorkerResult = { relayed: number; succeeded: number; retried: number
 
 type Outcome = 'succeeded' | 'retrying' | 'dead' | 'missing' | 'ack_failed'
 type Reason = 'failed' | 'permanent' | 'unknown_type' | 'invalid'
-type Ack<T> = { ok: true; data: T } | { ok: false }
+type Ack<T> = { ok: true; data: T } | { ok: false; code?: string }
+
+// ^[a-z][a-z0-9_]{0,62}$, like the checkpoint column.
+const STEP_NAME = /^[a-z][a-z0-9_]{0,62}$/
+
+/** A job that can never succeed on a retry (a bad step name, an output too large): dead-lettered as 'invalid'. */
+class InvalidJobError extends Error {
+  override name = 'InvalidJobError'
+}
 
 type Message = {
   msgId: number
@@ -118,7 +126,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
       const { data, error } = await call()
       if (error) {
         note({ warn: `${what} failed`, job_id: jobId, code: error.code ?? null })
-        return { ok: false }
+        return { ok: false, code: error.code }
       }
       return { ok: true, data }
     } catch (e) {
@@ -168,7 +176,14 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
       const saved = await ack('job_complete_step', msg.jobId, () =>
         queue.rpc('job_complete_step', { p_job_id: msg.jobId, p_step: step.name, p_output: output as Json }),
       )
-      if (!saved.ok) return 'ack_failed'
+      if (!saved.ok) {
+        // Class 22 (bad data) and 23 (constraint) errors, like a step name or an
+        // output the checkpoint refuses, repeat on every retry: dead-letter now.
+        if (saved.code?.startsWith('22') || saved.code?.startsWith('23')) {
+          throw new InvalidJobError(`the checkpoint for step ${step.name} was refused (${saved.code})`)
+        }
+        return 'ack_failed'
+      }
     }
     const done = await ack('job_succeed', msg.jobId, () => queue.rpc('job_succeed', { p_msg_id: msg.msgId }))
     return done.ok ? 'succeeded' : 'ack_failed'
@@ -186,9 +201,13 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
   async function runMessage(msg: Message): Promise<Outcome> {
     const handler = registry.get(msg.type)
     if (!handler) return fail(msg, new Error(`no handler for job type ${msg.type}`), true, 'unknown_type', 1)
+    if (handler.steps.some((step) => !STEP_NAME.test(step.name))) {
+      return fail(msg, new Error(`handler for job type ${msg.type} has an invalid step name`), true, 'invalid', 1)
+    }
     try {
       return await runSteps(msg, handler)
     } catch (error) {
+      if (error instanceof InvalidJobError) return fail(msg, error, true, 'invalid', 1)
       if (error instanceof PermanentJobError) return fail(msg, error, true, 'permanent', 1)
       if (shouldGiveUp(msg.attempt, policy)) return fail(msg, error, true, 'failed', 1)
       return fail(msg, error, false, 'failed', backoffSeconds(msg.attempt, policy, random))

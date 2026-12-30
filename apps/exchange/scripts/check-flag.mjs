@@ -7,11 +7,14 @@
  * It starts `next start` twice:
  *   flag unset: every path under /exchange, nested, API and asset paths
  *               included, answers 404 with no page content and a noindex header.
+ *               The jobs worker route too, even with JOBS_WORKER_SECRET set and
+ *               a correctly signed request, so the flag guard alone blocks it.
  *   flag on:    /exchange answers 200 with the page and the three entry points
  *               in the body. The jobs worker route (POST only) answers an
  *               unsigned POST with 401 and an empty body, and GET with 405.
  */
 import { spawn } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { existsSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
@@ -83,6 +86,15 @@ async function withServer(flag, fn, extraEnv = {}) {
   }
 }
 
+// The jobs-kick signature (src/server/jobs/signature.ts): HMAC-SHA256, as hex,
+// of `v1:<purpose>:<unix seconds>`, sent in two headers. The secret is a fake.
+const FAKE_WORKER_SECRET = 'check-flag-fake-worker-secret-not-real'
+function signedWorkerHeaders() {
+  const timestamp = String(Math.floor(Date.now() / 1000))
+  const signature = createHmac('sha256', FAKE_WORKER_SECRET).update(`v1:jobs-worker:${timestamp}`).digest('hex')
+  return { 'x-nxgp-jobs-timestamp': timestamp, 'x-nxgp-jobs-signature': signature }
+}
+
 const failures = []
 const check = (ok, msg) => {
   if (!ok) failures.push(msg)
@@ -99,7 +111,23 @@ await withServer(undefined, async (base) => {
       `flag unset: ${method} ${p} is missing X-Robots-Tag`,
     )
   }
-})
+
+  // With the secret set and a valid signature, only the flag stands between the
+  // request and the worker. It must still look like a page that doesn't exist.
+  const signed = await fetch(base + '/exchange/api/jobs/worker', {
+    method: 'POST',
+    headers: { ...signedWorkerHeaders(), 'content-type': 'application/json' },
+    body: '{}',
+    redirect: 'manual',
+  })
+  const signedBody = await signed.text()
+  check(signed.status === 404, `flag unset: signed POST /exchange/api/jobs/worker returned ${signed.status}, want 404`)
+  check(signedBody === 'Not found', 'flag unset: signed POST /exchange/api/jobs/worker body is not "Not found"')
+  check(
+    signed.headers.get('x-robots-tag') === 'noindex, nofollow',
+    'flag unset: signed POST /exchange/api/jobs/worker is missing X-Robots-Tag',
+  )
+}, { JOBS_WORKER_SECRET: FAKE_WORKER_SECRET })
 
 await withServer('true', async (base) => {
   const res = await fetch(base + '/exchange', { redirect: 'manual' })
@@ -128,5 +156,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points and guards the jobs worker route`,
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths and a signed worker request; flag on serves /exchange with the entry points and guards the jobs worker route`,
 )

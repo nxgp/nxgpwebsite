@@ -47,7 +47,10 @@ function outsideStrings(text, visit) {
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '"') {
       let j = i + 1
-      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1
+      while (text[j] !== '"') {
+        if (j >= text.length) throw new Error('config.jsonc: a string is never closed')
+        j += text[j] === '\\' ? 2 : 1
+      }
       out += text.slice(i, j + 1)
       i = j
       continue
@@ -69,7 +72,11 @@ function parseJsonc(text) {
       while (i + 1 < t.length && t[i + 1] !== '\n') i++
       return i
     }
-    if (t[i] === '/' && t[i + 1] === '*') return t.indexOf('*/', i + 2) + 1
+    if (t[i] === '/' && t[i + 1] === '*') {
+      const end = t.indexOf('*/', i + 2)
+      if (end === -1) throw new Error('config.jsonc: a /* comment is never closed')
+      return end + 1
+    }
     return -1
   })
   const noTrailingCommas = outsideStrings(noComments, (t, i) => {

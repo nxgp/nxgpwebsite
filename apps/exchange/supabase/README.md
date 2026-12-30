@@ -276,13 +276,25 @@ stack and no payload; steps must not put a secret in an error message.
 How a run behaves (`src/server/jobs/worker.ts`):
 
 - It first calls `job_relay_outbox(100)`, then claims one job at a time (hidden
-  for 120 s) until the queue is empty, 25 jobs are done or 45 s have passed.
-  Claiming one at a time means nothing is claimed and left waiting behind a
-  slow job. The signal a step gets (`ctx.signal`) aborts when the 45 s are up.
+  for 120 s) until the queue is empty, 25 jobs are done or the route's 8 s
+  budget has passed (`WORKER_BUDGET_MS` in `src/server/jobs/http.ts`; the
+  worker's own default, for other callers, is longer). Claiming one at a time
+  means nothing is claimed and left waiting behind a slow job. The signal a
+  step gets (`ctx.signal`) aborts when the 8 s are up, and a job with steps
+  left then fails that attempt and is retried (it counts an attempt). A step
+  that ignores the signal can run on until the route's `maxDuration` of 60 s,
+  which only covers a step that overruns.
+- Throughput: each 30 s tick gives the worker up to about 8 s, and a run does
+  at most 25 jobs. That is ample for the short jobs here; a long job type
+  needs steps that each finish well inside 8 s, or a bigger budget chosen
+  together with the whole timeout chain below.
 - Each step that has no checkpoint runs, then `job_complete_step` stores its
   output. After the last step, `job_succeed` archives the message.
-- A `PermanentJobError` (`src/server/jobs/types.ts`), an unknown job type or a
-  malformed message goes straight to `jobs_dead`. Any other error retries
+- A `PermanentJobError` (`src/server/jobs/types.ts`), an unknown job type, a
+  malformed message, a handler with a step name outside `^[a-z][a-z0-9_]{0,62}$`
+  or a checkpoint the database refuses for good (an error code starting 22 or
+  23, such as an output over 64 KiB; reason `invalid`) goes straight to
+  `jobs_dead`. Any other error retries
   until attempt 5.
 - If an acknowledgement (checkpoint, success or failure) can't be sent, the
   worker logs it and moves on. The message reappears after its visibility
@@ -334,6 +346,11 @@ is the sample: a read-only, three-step digest of a new organization
   missing or unusable, 503 with an empty body (the log names the variables);
   otherwise it runs the worker and answers 200 with
   `{ relayed, succeeded, retried, dead }` and nothing else.
+- Timeouts nest, so a normal run never looks like a failure: the worker's run
+  budget (8 s, `src/server/jobs/http.ts`) < the kicker's wait for the route
+  (10 s, `TIMEOUT_MS` in `supabase/functions/jobs-kick/handler.ts`) < pg_net's
+  wait for the kicker (15 s, `timeout_milliseconds` in `jobs.kick_worker()`).
+  Change one and check the other two.
 - `supabase/functions/jobs-kick/` is the Edge Function the database calls (see
   "The pg_net constraint"). It checks the database's signature, then makes one
   POST to `JOBS_WORKER_URL` with the host's bypass header and a fresh worker
@@ -372,6 +389,15 @@ services and Scout can't reach it; they start a job by writing a domain event.
 `createJobsSupabase` sends the job name as `x-nxgp-job`, refuses a publishable
 key in `SUPABASE_SECRET_KEY`, and never puts a value in an error. Set it in
 Vercel for Preview only; leave Production unset.
+
+Lint only sees `import ... from`. A dynamic `import()` or a `require()` gets
+past it, so `src/server/jobs/boundary.test.ts` (part of `pnpm test`, no Docker)
+reads every `.ts`, `.tsx`, `.mjs` and `.js` file under `src/` and `scripts/` and
+fails if one outside `src/server/jobs/` (plus `admin.ts` and its test) loads the
+admin client that way, or if one outside `src/server/jobs/` and
+`src/app/api/jobs/` loads the jobs module that way. A dynamic call whose
+argument isn't a plain string counts as a failure there too, because it can't
+be checked.
 
 ### Inspecting jobs
 
@@ -429,7 +455,16 @@ about it:
   this key already.
 
 `tests/rls_coverage.test.sql` checks these, and records the `net` grants so a
-change in the platform default shows up.
+change in the platform default shows up. The `net.` check only sees a direct
+reference in a function's own source: a function that `anon` or
+`authenticated` can run and that calls `jobs.kick_worker()` would not be
+caught, so a review has to look for that.
+
+Never turn on the dashboard's **Expose Queues via PostgREST** setting. It
+creates a `pgmq_public` schema and grants it to the API roles, which would let
+signed-in users and `anon` send, read and delete messages on the queues,
+including `jobs`. The queues are reached only through the `job_*` functions
+that `service_role` runs.
 
 ### The cron jobs
 
@@ -489,16 +524,29 @@ select public.job_enqueue('sample.organization_digest', '{"organization_id":"org
 Wait about a minute (the tick runs every 30 seconds), then:
 
 ```sql
-select id, status_code, error_msg, created from net._http_response order by created desc limit 5;  -- the kick: status 200
+select id, status_code, content, error_msg, created from net._http_response order by created desc limit 5;  -- the kick
 select msg_id, read_ct, vt, message from pgmq.q_jobs;                                              -- empty
 select msg_id, archived_at, message from pgmq.a_jobs order by archived_at desc limit 5;            -- the original, archived
 select msg_id, message ->> 'reason' as reason, message ->> 'error' as error from pgmq.q_jobs_dead; -- reason: permanent
 ```
 
+The kicker answers 200 whenever it reached the worker, and puts the worker's
+own status in the body, so read both. The kick worked when `status_code` is 200
+and `content` is `{"worker_status":200}`. Otherwise:
+
+| What you see | Meaning |
+|---|---|
+| 200, `worker_status` 401 | The worker rejected the signature: `JOBS_WORKER_SECRET` differs between the function's secrets and the Vercel Preview |
+| 200, `worker_status` 404 | The flag is off on that Preview (`EXCHANGE_ENABLED`), or `JOBS_WORKER_SECRET` is unset there |
+| 200, `worker_status` a Vercel-style 401 or 403 | The Protection Bypass for Automation secret is wrong, or the Preview wasn't redeployed after it was set |
+| 401 | The kicker rejected the database's signature: Vault's `jobs_kick_secret` differs from the function's `JOBS_KICK_SECRET` (or the clocks are more than 2 minutes apart) |
+| 503 | The kicker's own secrets are missing or invalid (`JOBS_KICK_SECRET`, `JOBS_WORKER_SECRET`, `JOBS_WORKER_URL`, `VERCEL_PROTECTION_BYPASS`) |
+| 504 | The worker didn't answer within the kicker's 10 s |
+| no status, `error_msg` set | pg_net couldn't reach the function: check `jobs_kick_url` in Vault and that the function is deployed |
+
 If `net._http_response` has no new row, the tick isn't kicking: check the two
-Vault entries, `cron.job_run_details`, and that the function is deployed. If it
-has a row with a 4xx or 5xx status, the kick reached the function but not the
-worker. When you are done, delete the test dead letter:
+Vault entries, `cron.job_run_details`, and that the function is deployed. When
+you are done, delete the test dead letter:
 `select pgmq.delete('jobs_dead', <msg_id>);`.
 
 ## Application code

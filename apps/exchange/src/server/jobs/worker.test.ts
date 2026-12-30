@@ -20,7 +20,7 @@ const row = (msg_id: number, job_id: string, overrides: Row = {}): Row => ({
   ...overrides,
 })
 
-type AckFault = (name: string, args: Record<string, unknown>) => 'error' | 'throw' | undefined
+type AckFault = (name: string, args: Record<string, unknown>) => 'error' | 'throw' | { code: string } | undefined
 
 /** A stand-in for the queue API: hands out the rows one per claim, and records every call. */
 function fakeQueue(rows: Row[], opts: { fault?: AckFault; relayed?: number; claimError?: boolean; relayError?: boolean } = {}) {
@@ -31,6 +31,7 @@ function fakeQueue(rows: Row[], opts: { fault?: AckFault; relayed?: number; clai
     calls.push({ name, args })
     const fault = opts.fault?.(name, args)
     if (fault === 'throw') throw new Error('network down')
+    if (typeof fault === 'object') return { data: null, error: { code: fault.code, message: 'secret-looking detail' } }
     if (fault === 'error') return { data: null, error: { code: 'XX000', message: 'secret-looking detail' } }
     switch (name) {
       case 'job_relay_outbox':
@@ -225,6 +226,58 @@ describe('runWorker: failures', () => {
     expect(result).toEqual({ relayed: 0, succeeded: 0, retried: 0, dead: 1 })
     expect(ran).not.toHaveBeenCalled()
     expect(q.named('job_fail')[0]!.args).toMatchObject({ p_msg_id: 9, p_give_up: true, p_reason: 'invalid' })
+  })
+
+  it.each(['22001', '22023', '23514'])(
+    'dead-letters at once as invalid when the checkpoint is refused for good (code %s), and runs no later step',
+    async (code) => {
+      const second = vi.fn(async () => ({}))
+      const h = handler([['one', () => ({})], ['two', second]])
+      const q = fakeQueue([row(1, JOB_A, { attempt: 1 })], {
+        fault: (name) => (name === 'job_complete_step' ? { code } : undefined),
+      })
+      const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
+
+      expect(second).not.toHaveBeenCalled()
+      expect(result).toEqual({ relayed: 0, succeeded: 0, retried: 0, dead: 1 })
+      expect(q.named('job_fail')).toHaveLength(1)
+      const args = q.named('job_fail')[0]!.args
+      expect(args).toMatchObject({ p_msg_id: 1, p_give_up: true, p_reason: 'invalid' })
+      expect(String(args.p_error)).toContain(code)
+      expect(String(args.p_error)).not.toContain('secret-looking detail')
+    },
+  )
+
+  it('does not dead-letter on other checkpoint errors (a connection or server fault)', async () => {
+    const h = handler([['one', () => ({})]])
+    const q = fakeQueue([row(1, JOB_A)], { fault: (name) => (name === 'job_complete_step' ? { code: '08006' } : undefined) })
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
+    expect(result).toEqual({ relayed: 0, succeeded: 0, retried: 0, dead: 0 })
+    expect(q.named('job_fail')).toHaveLength(0)
+  })
+
+  it.each(['Bad', '1step', '', 'has-dash', 'a'.repeat(64), 'caf\u00e9'])(
+    'dead-letters a job whose handler has the invalid step name %j as invalid, before running any step',
+    async (name) => {
+      const first = vi.fn(async () => ({}))
+      const h = handler([['fine', first], [name, async () => ({})]])
+      const q = fakeQueue([row(1, JOB_A)])
+      const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
+
+      expect(first).not.toHaveBeenCalled()
+      expect(result).toEqual({ relayed: 0, succeeded: 0, retried: 0, dead: 1 })
+      expect(q.named('job_complete_step')).toHaveLength(0)
+      const args = q.named('job_fail')[0]!.args
+      expect(args).toMatchObject({ p_give_up: true, p_reason: 'invalid' })
+      expect(String(args.p_error)).not.toContain(name || '\u0000')
+    },
+  )
+
+  it('accepts step names at the limits of the pattern', async () => {
+    const h = handler([['a', () => ({})], ['z9_' + 'x'.repeat(60), () => ({})]])
+    const q = fakeQueue([row(1, JOB_A)])
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
+    expect(result.succeeded).toBe(1)
   })
 
   it('cannot acknowledge a message with no usable id, and moves on', async () => {
