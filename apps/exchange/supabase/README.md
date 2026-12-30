@@ -262,6 +262,7 @@ The SQL clamps what the worker asks for and does the dead-letter move.
 | Case | What happens |
 |---|---|
 | A step throws | Before attempt 5: retry after 30 s doubled each attempt (30, 60, 120, 240 s), capped at 15 min, plus up to 10% jitter. Attempt 5: `jobs_dead`, reason `failed` |
+| The run's 8 s budget cuts a job off | Retry in 5 s, so the next tick picks it up. It counts as an attempt. On attempt 5: `jobs_dead`, reason `failed` |
 | A permanent error, an unknown job type or a bad message | `jobs_dead` at once (`permanent`, `unknown_type`, `invalid`) |
 | The worker dies mid-job (crash, timeout, deploy) | No acknowledgement, so the message reappears after its visibility timeout (120 s) and counts as an attempt. After more than 5 reads, `job_claim` moves it to `jobs_dead` with reason `crashed` |
 | A retried job | Steps with a checkpoint are skipped and get their stored outputs |
@@ -276,15 +277,20 @@ stack and no payload; steps must not put a secret in an error message.
 How a run behaves (`src/server/jobs/worker.ts`):
 
 - It first calls `job_relay_outbox(100)`, then claims one job at a time (hidden
-  for 120 s) until the queue is empty, 25 jobs are done or less than 3 s of the
-  route's 8 s budget is left (`WORKER_BUDGET_MS` in `src/server/jobs/http.ts`;
+  for 120 s) until a claim returns nothing, 25 jobs are done or less than 3 s of
+  the route's 8 s budget is left (`WORKER_BUDGET_MS` in `src/server/jobs/http.ts`;
   the worker's own default, for other callers, is longer; the 3 s is the
   `claimReserveMs` option). Claiming one at a time means nothing is claimed
   and left waiting behind a slow job, and the reserve means a job is rarely
-  started near the end of the budget. The signal a step gets (`ctx.signal`)
-  aborts when the 8 s are up. A job with steps left then fails that attempt
-  and is released to retry in 5 s, not after the backoff, because it did
-  nothing wrong. It still counts as an attempt (`read_ct` is the attempt
+  started near the end of the budget. A claim also returns nothing when all it
+  did was dead-letter a crashed job; the next tick carries on. The signal a
+  step gets (`ctx.signal`) aborts when the 8 s are up. A job the budget cuts
+  off (a step still left to start, or the abort itself thrown) fails that
+  attempt and is released to retry in 5 s, not after the backoff, because it
+  did nothing wrong. Any other error, however late, gets the normal backoff.
+  supabase-js returns an abort as an ordinary error object, so a step calls
+  `ctx.signal.throwIfAborted()` before throwing its own error after a failed
+  query. A job cut off still counts as an attempt (`read_ct` is the attempt
   count), so a job that can never finish inside the budget reaches the last
   attempt and is dead-lettered like any other. A step that ignores the signal
   can run on until the route's `maxDuration` of 60 s, which only covers a step
@@ -394,7 +400,9 @@ is the sample: a read-only, three-step digest of a new organization
 `src/server/db/admin.ts` (`createJobsSupabase(jobName)`) and `src/server/jobs/`.
 `.oxlintrc.json` enforces it: nothing outside `src/server/jobs/` may import
 `src/server/db/admin`, and nothing outside `src/server/jobs/` and
-`src/app/api/jobs/` may import the jobs module. So pages, server actions,
+`src/app/api/jobs/` may import the jobs module. The files under
+`src/app/api/jobs/` can't be imported either, so a re-export there doesn't
+open a way round. So pages, server actions,
 services and Scout can't reach it; they start a job by writing a domain event.
 `createJobsSupabase` sends the job name as `x-nxgp-job`, refuses a publishable
 key in `SUPABASE_SECRET_KEY`, and never puts a value in an error. Set it in
@@ -407,7 +415,9 @@ fails if one outside `src/server/jobs/` (plus `admin.ts` and its test) loads the
 admin client that way, or if one outside `src/server/jobs/` and
 `src/app/api/jobs/` loads the jobs module that way. A dynamic call whose
 argument isn't a plain string counts as a failure there too, because it can't
-be checked.
+be checked. The same test fails if a source under `src/` outside
+`src/server/jobs/`, `admin.ts` and its test so much as names
+`SUPABASE_SECRET_KEY`, so no other file can build its own client with it.
 
 ### Inspecting jobs
 
@@ -483,7 +493,9 @@ environment gets them from the migrations alone.
 
 - `nxgp-jobs-tick`, every 30 seconds: `select jobs.tick()`. It relays due
   events, then kicks the worker if a job is due. With no due job it makes no
-  HTTP call.
+  HTTP call. A kick that fails (an unusable URL in Vault, say) doesn't undo the
+  relay: the tick catches it, so cron still reports the run as succeeded, and
+  the Postgres log gets the warning `jobs.tick: kick failed (<sqlstate>)`.
 - `nxgp-jobs-maintenance`, daily at 03:17: `select jobs.purge()`. It deletes
   archived jobs and dead letters older than 14 days, the checkpoints of jobs
   that are gone, and `cron.job_run_details` older than 7 days.
@@ -546,19 +558,22 @@ and `content` is `{"worker_status":200}`. Otherwise:
 
 | What you see | Meaning |
 |---|---|
-| 200, `worker_status` 401 | The worker rejected the signature: `JOBS_WORKER_SECRET` differs between the function's secrets and the Vercel Preview, or the clocks of the Edge Function and Vercel are more than 120 s apart |
+| 200, `worker_status` 401 | Either the worker rejected the signature (`JOBS_WORKER_SECRET` differs between the function's secrets and the Vercel Preview, or the clocks of the Edge Function and Vercel are more than 120 s apart), or Vercel's Deployment Protection refused the request (the Protection Bypass for Automation secret is wrong, or the Preview wasn't redeployed after it was set). The kicker returns only the status, so check the Preview's function logs: if the request reached the function it's the signature or the clocks, if not it's protection |
+| 200, `worker_status` 403 | Vercel refused the request before the worker: check the bypass secret, that the Preview was redeployed after it was set, and the project's firewall |
+| 200, `worker_status` 3xx | Redirects aren't followed. Usually Deployment Protection's login redirect (the bypass secret, as above) or a wrong `JOBS_WORKER_URL` |
 | 200, `worker_status` 404 | The flag is off on that Preview (`EXCHANGE_ENABLED`), or `JOBS_WORKER_SECRET` is unset there |
 | 200, `worker_status` 503 | `SUPABASE_URL` or `SUPABASE_SECRET_KEY` is unset or unusable on that Preview (the Vercel function log names the variables) |
-| 200, `worker_status` 500 | The run failed: check the Vercel function logs |
-| 200, `worker_status` a Vercel-style 401 or 403 | The Protection Bypass for Automation secret is wrong, or the Preview wasn't redeployed after it was set |
+| 200, `worker_status` 500 | The run failed: check the Vercel function logs. A `job_claim failed` line there carries the database's error code |
 | 401 | The kicker rejected the database's signature: Vault's `jobs_kick_secret` differs from the function's `JOBS_KICK_SECRET` (or the clocks are more than 2 minutes apart) |
 | 503 | The kicker's own secrets are missing or invalid (`JOBS_KICK_SECRET`, `JOBS_WORKER_SECRET`, `JOBS_WORKER_URL`, `VERCEL_PROTECTION_BYPASS`) |
 | 502 | A network error reaching the worker URL: check `JOBS_WORKER_URL` and that the Preview is up |
 | 504 | The worker didn't answer within the kicker's 10 s. Benign when later ticks show the queue draining: a step that was already running can overrun the 8 s budget while the worker still finishes normally |
-| no status, `error_msg` set | pg_net couldn't reach the function: check `jobs_kick_url` in Vault and that the function is deployed |
+| 404 | Supabase's gateway has no such function: `jobs-kick` isn't deployed, or `jobs_kick_url` in Vault names the wrong one |
+| no status, `error_msg` set | pg_net got no answer at all (a bad host name, a connection failure or its 15 s timeout): check `jobs_kick_url` in Vault |
 
 If `net._http_response` has no new row, the tick isn't kicking: check the two
-Vault entries, `cron.job_run_details`, and that the function is deployed. When
+Vault entries, that `cron.job_run_details` shows the tick running, and the
+Postgres log for `jobs.tick: kick failed` (cron reports success even then). When
 you are done, delete the test dead letter:
 `select pgmq.delete('jobs_dead', <msg_id>);`.
 

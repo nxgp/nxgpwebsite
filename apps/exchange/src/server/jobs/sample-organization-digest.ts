@@ -35,7 +35,10 @@ export const sampleOrganizationDigest: JobHandler = {
       async run(ctx) {
         const orgId = organizationId(ctx)
         const { data, error } = await ctx.db.from('organizations').select('id, name, kind').eq('id', orgId).maybeSingle()
-        if (error) throw new Error(`could not read the organization (${error.code})`)
+        if (error) {
+          ctx.signal.throwIfAborted()
+          throw new Error(`could not read the organization (${error.code})`)
+        }
         if (!data) throw new PermanentJobError('organization not found')
         return { name: data.name, kind: data.kind }
       },
@@ -48,7 +51,10 @@ export const sampleOrganizationDigest: JobHandler = {
           .from('memberships')
           .select('id', { count: 'exact', head: true })
           .eq('org_id', orgId)
-        if (error) throw new Error(`could not count memberships (${error.code})`)
+        if (error) {
+          ctx.signal.throwIfAborted()
+          throw new Error(`could not count memberships (${error.code})`)
+        }
         return { members: count ?? 0 }
       },
     },

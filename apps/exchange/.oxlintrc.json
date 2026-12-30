@@ -19,6 +19,10 @@
           {
             "group": ["@/server/jobs", "@/server/jobs/**", "**/server/jobs", "**/server/jobs/**"],
             "message": "The jobs module is reached only from src/app/api/jobs. Start a job by writing a domain event."
+          },
+          {
+            "group": ["@/app/api/jobs/**", "**/api/jobs/**"],
+            "message": "The jobs route files are not imported: they re-export the jobs module."
           }
         ]
       }
@@ -41,6 +45,10 @@
               {
                 "group": ["@/server/jobs", "@/server/jobs/**", "**/server/jobs", "**/server/jobs/**", "**/jobs", "**/jobs/*"],
                 "message": "The jobs module is reached only from src/app/api/jobs. Start a job by writing a domain event."
+              },
+              {
+                "group": ["@/app/api/jobs/**", "**/api/jobs/**"],
+                "message": "The jobs route files are not imported: they re-export the jobs module."
               }
             ]
           }

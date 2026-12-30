@@ -9,7 +9,7 @@
 -- transaction's rows, and no assertion here depends on whether it ran.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(48);
 
 update public.domain_events set status = 'published', published_at = now(), last_error = null where status = 'pending';
 delete from pgmq.q_jobs;
@@ -73,6 +73,8 @@ select is(jobs.kick_worker(), false, 'with only the key, kick_worker returns fal
 select vault.create_secret('https://jobs-kick.example.test/functions/v1/jobs-kick', 'jobs_kick_url');
 select vault.update_secret(id, new_secret := '') from vault.secrets where name = 'jobs_kick_secret';
 select is(jobs.kick_worker(), false, 'with an empty key, kick_worker returns false');
+select vault.update_secret(id, new_secret := E' \r\n') from vault.secrets where name = 'jobs_kick_secret';
+select is(jobs.kick_worker(), false, 'with a whitespace-only key, kick_worker returns false');
 select vault.update_secret(id, new_secret := 'test-key-0123456789abcdef') from vault.secrets where name = 'jobs_kick_secret';
 select vault.update_secret(id, new_secret := '') from vault.secrets where name = 'jobs_kick_url';
 select is(jobs.kick_worker(), false, 'with an empty URL, kick_worker returns false');
@@ -200,6 +202,18 @@ select is(
   'and queued one'
 );
 
+-- a pasted newline in either Vault value is trimmed off
+delete from net.http_request_queue where url like 'https://jobs-kick.example.test/%';
+select vault.update_secret(id, new_secret := E'https://jobs-kick.example.test/functions/v1/jobs-kick\n') from vault.secrets where name = 'jobs_kick_url';
+select vault.update_secret(id, new_secret := E'test-key-0123456789abcdef\r\n') from vault.secrets where name = 'jobs_kick_secret';
+select jobs.kick_worker();
+select ok(
+  (select url = 'https://jobs-kick.example.test/functions/v1/jobs-kick'
+          and headers ->> 'x-nxgp-jobs-signature' = encode(extensions.hmac('v1:jobs-kick:' || (headers ->> 'x-nxgp-jobs-timestamp'), 'test-key-0123456789abcdef', 'sha256'), 'hex')
+   from net.http_request_queue where url like 'https://jobs-kick.example.test/%'),
+  'surrounding newlines are trimmed from the URL and from the key it signs with'
+);
+
 -- ---------------------------------------------------------------------------
 -- The maintenance job
 -- ---------------------------------------------------------------------------
@@ -229,6 +243,30 @@ select throws_ok($$ select jobs.tick() $$, '42501', null, 'anon cannot call tick
 select throws_ok($$ select cron.schedule('x', '1 second', 'select 1') $$, '42501', null, 'anon cannot schedule a cron job');
 select throws_ok($$ select * from vault.decrypted_secrets $$, '42501', null, 'anon cannot read Vault');
 reset role;
+
+-- ---------------------------------------------------------------------------
+-- A kick that fails doesn't undo the relay
+-- ---------------------------------------------------------------------------
+
+-- Last, because it replaces kick_worker (rolled back with everything else).
+create or replace function jobs.kick_worker() returns boolean
+language plpgsql volatile
+set search_path = ''
+as $$
+begin
+  raise exception 'kick is broken';
+end
+$$;
+select throws_ok($$ select jobs.kick_worker() $$, 'P0001', 'kick is broken', 'kick_worker now raises');
+delete from pgmq.q_jobs;
+create temp table tick3 as select app.emit_event('test.tick', 'thing', 'thing_3') as id;
+select lives_ok($$ select jobs.tick() $$, 'tick does not raise when the kick does');
+select results_eq(
+  $$ select (select status::text from public.domain_events where id = (select id from tick3)),
+            (select count(*) from pgmq.q_jobs where vt <= clock_timestamp()) $$,
+  $$ values ('published'::text, 1::bigint) $$,
+  'and the event is still published, with its job due'
+);
 
 select * from finish();
 rollback;

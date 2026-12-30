@@ -22,6 +22,11 @@ const inJobsModule = (file: string) => file.startsWith('src/server/jobs/')
 const inJobsRoutes = (file: string) => file.startsWith('src/app/api/jobs/')
 const isAdminFile = (file: string) => file === 'src/server/db/admin.ts' || file === 'src/server/db/admin.test.ts'
 
+// A file could also skip both and build its own client with the secret key, so
+// under src/ only the jobs module, admin.ts and its test may name the variable.
+const namesSecretKey = (source: string, file: string) =>
+  file.startsWith('src/') && !inJobsModule(file) && !isAdminFile(file) && source.includes('SUPABASE_SECRET_KEY')
+
 type Reach = { kind: 'admin' | 'jobs' | 'unknown'; specifier: string }
 
 // Group 2 is a plain string argument and group 3 what follows it; group 4 is the first character of any other argument.
@@ -91,6 +96,16 @@ describe('the secret-key and jobs boundary, beyond lint', () => {
     expect(dynamicReaches('const reimport = 1', f)).toEqual([])
   })
 
+  it('sees the secret key named outside the allowed places (the detector works)', () => {
+    const source = 'createClient(url, process.env.SUPABASE_SECRET_KEY!)'
+    expect(namesSecretKey(source, 'src/lib/x.ts')).toBe(true)
+    expect(namesSecretKey(source, 'src/app/api/jobs/worker/route.ts')).toBe(true)
+    expect(namesSecretKey("process.env['SUPABASE_SECRET_KEY']", 'src/server/db/server.ts')).toBe(true)
+    expect(namesSecretKey(source, 'src/server/db/admin.ts')).toBe(false)
+    expect(namesSecretKey(source, 'src/server/jobs/x.ts')).toBe(false)
+    expect(namesSecretKey('process.env.SUPABASE_PUBLISHABLE_KEY', 'src/lib/x.ts')).toBe(false)
+  })
+
   it('reads the sources it is meant to read', () => {
     const files = sourceFiles()
     expect(files.length).toBeGreaterThan(30)
@@ -99,6 +114,11 @@ describe('the secret-key and jobs boundary, beyond lint', () => {
     expect(files).toContain('src/app/api/jobs/worker/route.ts')
     expect(files).toContain('scripts/check-flag.mjs')
     expect(files.some((f) => f.includes('node_modules') || f.startsWith('.next'))).toBe(false)
+  })
+
+  it('no source under src/ outside the jobs module and admin.ts names the secret key', () => {
+    const offenders = sourceFiles().filter((file) => namesSecretKey(readFileSync(path.join(ROOT, file), 'utf8'), file))
+    expect(offenders).toEqual([])
   })
 
   it('no file outside the jobs module dynamically imports or requires the admin client', () => {

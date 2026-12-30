@@ -5,7 +5,7 @@ import { readWorkerSecret } from './env'
 import { verify } from './signature'
 import { runWorker } from './worker'
 
-// Timeouts nest: the worker stops after 8 s (WORKER_BUDGET_MS), the jobs-kick
+// Timeouts nest: the worker has an 8 s budget (WORKER_BUDGET_MS), the jobs-kick
 // function gives up on the route after 10 s, and pg_net waits 15 s for the
 // function. The 8 s is measured inside runWorker, after the cold start, the
 // signature check and the client setup, and its 3 s reserve means no new job

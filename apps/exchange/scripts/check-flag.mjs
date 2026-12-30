@@ -130,7 +130,12 @@ await withServer(undefined, async (base) => {
     signed.headers.get('x-robots-tag') === 'noindex, nofollow',
     'flag unset: signed POST /exchange/api/jobs/worker is missing X-Robots-Tag',
   )
-}, { JOBS_WORKER_SECRET: FAKE_WORKER_SECRET })
+}, {
+  JOBS_WORKER_SECRET: FAKE_WORKER_SECRET,
+  // Blank here too, so a broken flag guard could never reach a real database.
+  SUPABASE_URL: '',
+  SUPABASE_SECRET_KEY: '',
+})
 
 await withServer('true', async (base) => {
   const res = await fetch(base + '/exchange', { redirect: 'manual' })

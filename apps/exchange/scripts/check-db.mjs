@@ -7,7 +7,8 @@
  * 1. config:      the Data API exposes only `public` and `graphql_public`
  *                  (so `jobs`, `pgmq`, `cron` and `net` are never reachable)
  * 2. reset:       drop everything and rebuild from supabase/migrations alone
- * 3. lint:        plpgsql_check over app, public and extensions
+ * 3. lint:        plpgsql_check over the user-defined schemas, `jobs` included
+ *                  (no --schema: the CLI skips extension and Supabase ones)
  * 4. security:    Supabase's security advisors (RLS, exposed functions, ...)
  * 5. pgtap:       supabase/tests, including the RLS isolation tests
  * 6. types:       generated types match src/server/db/database.types.ts

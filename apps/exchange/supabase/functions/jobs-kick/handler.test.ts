@@ -171,6 +171,29 @@ describe('handleKick: refuses without calling the worker', () => {
   })
 })
 
+describe('handleKick: env values are trimmed', () => {
+  it('uses values pasted with surrounding spaces and newlines as if they were clean', async () => {
+    const padded = Object.fromEntries(Object.entries(ENV).map(([name, value]) => [name, `  ${value}\r\n`]))
+    const { fetchSpy, run } = setup(padded)
+    expect((await run(await kickRequest())).status).toBe(200) // signed with the clean kick secret
+    const [url, init] = fetchSpy.mock.calls[0]!
+    expect(url).toBe(WORKER_URL)
+    expect(init!.headers).toMatchObject({
+      'x-vercel-protection-bypass': BYPASS,
+      'x-nxgp-jobs-signature': await sign(WORKER_SECRET, 'jobs-worker', NOW_S),
+    })
+  })
+
+  it.each(Object.keys(ENV))('503 when %s is only whitespace', async (name) => {
+    const { fetchSpy, run } = setup({ ...ENV, [name]: ' \n\t ' })
+    const res = await run(await kickRequest())
+    expect(res.status).toBe(503)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(loggedText()).toContain(name)
+    expectNothingLeaked(loggedText())
+  })
+})
+
 describe('handleKick: a valid kick', () => {
   it('makes exactly one POST to the configured worker URL, with the bypass header and a fresh worker signature', async () => {
     const { fetchSpy, run } = setup()

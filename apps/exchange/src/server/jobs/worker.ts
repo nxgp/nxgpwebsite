@@ -37,6 +37,23 @@ class InvalidJobError extends Error {
   override name = 'InvalidJobError'
 }
 
+/** A step left to start when the run's time budget ran out. */
+class BudgetSpentError extends Error {
+  override name = 'BudgetSpentError'
+}
+
+/**
+ * Whether the budget is why the job failed: a step was left to start, or the
+ * signal's own abort came back. Anything else that fails late is an ordinary
+ * failure. TimeoutError doesn't count, as it may be a handler's own timeout.
+ */
+function causedByBudget(error: unknown, signal: AbortSignal): boolean {
+  if (error instanceof BudgetSpentError) return true
+  if (!signal.aborted) return false
+  // Read the name off the object: a DOMException isn't an Error everywhere.
+  return error === signal.reason || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError')
+}
+
 type Message = {
   msgId: number
   attempt: number
@@ -62,7 +79,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 function describeError(error: unknown): string {
   const name = error instanceof Error ? error.name : 'Error'
   const message = error instanceof Error ? error.message : 'a non-error value was thrown'
-  return `${name}: ${message}`.slice(0, MAX_ERROR_LENGTH)
+  // Postgres text refuses NUL, which would leave the job unacknowledged.
+  return `${name}: ${message}`.replaceAll('\u0000', '').slice(0, MAX_ERROR_LENGTH)
 }
 
 /** The claimed row as a Message, or null if it is not shaped like one the database produces. */
@@ -93,7 +111,7 @@ function parseMessage(row: unknown): Message | null {
 
 /**
  * One worker run: publish due events, then claim jobs one at a time and run
- * them until the queue is empty, `maxJobs` is reached or less than
+ * them until a claim returns nothing, `maxJobs` is reached or less than
  * `claimReserveMs` of the time budget is left. Claiming one at a time means
  * nothing is claimed and left waiting behind a slow job. A job cut off by the
  * budget is retried in 5 s.
@@ -179,7 +197,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
     }
     for (const step of handler.steps) {
       if (Object.hasOwn(msg.completed, step.name)) continue
-      if (budget.signal.aborted) throw new Error('worker time budget spent')
+      if (budget.signal.aborted) throw new BudgetSpentError('worker time budget spent')
       const output = await step.run(ctx)
       if (!isObject(output)) throw new Error(`step ${step.name} did not return an object`)
       ctx.outputs[step.name] = output
@@ -220,7 +238,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
       if (error instanceof InvalidJobError) return fail(msg, error, true, 'invalid', 1)
       if (error instanceof PermanentJobError) return fail(msg, error, true, 'permanent', 1)
       if (shouldGiveUp(msg.attempt, policy)) return fail(msg, error, true, 'failed', 1)
-      if (budget.signal.aborted) return fail(msg, error, false, 'failed', BUDGET_RETRY_SECONDS)
+      if (causedByBudget(error, budget.signal)) return fail(msg, error, false, 'failed', BUDGET_RETRY_SECONDS)
       return fail(msg, error, false, 'failed', backoffSeconds(msg.attempt, policy, random))
     }
   }
@@ -253,7 +271,11 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
         p_visibility_seconds: visibilitySeconds,
         p_max_attempts: policy.maxAttempts,
       })
-      if (error) throw new Error(`job_claim failed (${error.code})`)
+      if (error) {
+        // The route logs only the error's name, so the code is noted here.
+        note({ warn: 'job_claim failed', code: error.code ?? null })
+        throw new Error(`job_claim failed (${error.code})`)
+      }
       // An empty answer ends the run. (A message that had crashed too often is
       // dead-lettered inside the claim and not returned; any jobs behind it
       // wait for the next kick, at most 30 seconds away.)

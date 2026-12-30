@@ -14,11 +14,15 @@ import { sign, verify } from './signature.ts'
 
 const WORKER_PATH_SUFFIX = '/exchange/api/jobs/worker'
 const SKEW_SECONDS = 120
-// Timeouts nest: the worker stops after 8 s, this gives up on it after 10 s, and
-// pg_net (jobs.kick_worker) waits 15 s for this function.
+// Timeouts nest: the worker has an 8 s budget and claims nothing new in its last
+// 3 s, this gives up on it after 10 s, and pg_net (jobs.kick_worker) waits 15 s
+// for this function.
 const TIMEOUT_MS = 10_000
 
 const empty = (status: number, headers?: Record<string, string>) => new Response(null, { status, headers })
+
+/** A value without the newline or spaces a paste can add; blank is missing. */
+const trimmed = (value: string | undefined) => value?.trim() || undefined
 
 /** The worker URL, if it is https and ends in the worker route; else null. */
 function workerUrl(value: string | undefined): string | null {
@@ -35,7 +39,8 @@ export async function handleKick(
 ): Promise<Response> {
   if (req.method !== 'POST') return empty(405, { allow: 'POST' })
 
-  const kickSecret = env.JOBS_KICK_SECRET
+  // The database trims Vault's copy of this key the same way (jobs.kick_worker).
+  const kickSecret = trimmed(env.JOBS_KICK_SECRET)
   if (!kickSecret) {
     console.error('jobs-kick: JOBS_KICK_SECRET is not set')
     return empty(503)
@@ -51,9 +56,9 @@ export async function handleKick(
   )
   if (!inbound) return empty(401)
 
-  const url = workerUrl(env.JOBS_WORKER_URL)
-  const workerSecret = env.JOBS_WORKER_SECRET
-  const bypass = env.VERCEL_PROTECTION_BYPASS
+  const url = workerUrl(trimmed(env.JOBS_WORKER_URL))
+  const workerSecret = trimmed(env.JOBS_WORKER_SECRET)
+  const bypass = trimmed(env.VERCEL_PROTECTION_BYPASS)
   if (!url || !workerSecret || !bypass) {
     const bad = [
       !url && 'JOBS_WORKER_URL (an https URL ending in /exchange/api/jobs/worker)',

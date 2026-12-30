@@ -302,6 +302,16 @@ describe('runWorker: failures', () => {
     expect(sent).not.toContain('    at ')
   })
 
+  it('strips NUL characters, which Postgres text refuses, before cutting the error', async () => {
+    const h = handler([['boom', async () => { throw new Error('a\u0000b\u0000' + 'e'.repeat(600)) }]])
+    const q = fakeQueue([row(1, JOB_A)])
+    await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
+    const sent = q.named('job_fail')[0]!.args.p_error as string
+    expect(sent).not.toContain('\u0000')
+    expect(sent.startsWith('Error: abeee')).toBe(true)
+    expect(sent).toHaveLength(500)
+  })
+
   it('describes a thrown non-error without echoing it', async () => {
     const h = handler([['boom', async () => { throw 'a secret string' }]])
     const q = fakeQueue([row(1, JOB_A)])
@@ -389,9 +399,11 @@ describe('runWorker: acknowledgements that fail', () => {
     expect(result).toEqual({ relayed: 0, succeeded: 1, retried: 0, dead: 0 })
   })
 
-  it('raises when the queue itself cannot be claimed from', async () => {
+  it('notes the error code and raises when the queue itself cannot be claimed from', async () => {
     const q = fakeQueue([], { claimError: true })
-    await expect(runWorker({ dbFor: q.dbFor, registry: new Map(), policy: fast, log: vi.fn() })).rejects.toThrow(/job_claim failed/)
+    const log = vi.fn()
+    await expect(runWorker({ dbFor: q.dbFor, registry: new Map(), policy: fast, log })).rejects.toThrow(/job_claim failed/)
+    expect(log.mock.calls.map((c) => JSON.parse(c[0] as string))).toEqual([{ warn: 'job_claim failed', code: '08006' }])
   })
 })
 
@@ -463,7 +475,7 @@ describe('runWorker: limits', () => {
     expect(aborted).toBe(true)
     expect(after).not.toHaveBeenCalled()
     expect(result.retried).toBe(1)
-    expect(q.named('job_fail')[0]!.args).toMatchObject({ p_error: 'Error: worker time budget spent', p_give_up: false })
+    expect(q.named('job_fail')[0]!.args).toMatchObject({ p_error: 'BudgetSpentError: worker time budget spent', p_give_up: false })
   })
 
   it('retries a job cut off by the budget in 5 s, not the backoff, and still counts the attempt', async () => {
@@ -493,6 +505,47 @@ describe('runWorker: limits', () => {
     const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, budgetMs: 40, claimReserveMs: 0, log: vi.fn(), random: noRandom })
     expect(result.dead).toBe(1)
     expect(q.named('job_fail')[0]!.args).toMatchObject({ p_give_up: true, p_reason: 'failed' })
+  })
+
+  /** A step that waits for the budget to abort, then throws what `thrown` makes of the signal. */
+  const throwsAfterAbort = (thrown: (signal: AbortSignal) => unknown) =>
+    handler([
+      ['wait', async (ctx) => {
+        await new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }))
+        throw thrown(ctx.signal)
+      }],
+    ])
+  const failArgsAfterAbort = async (thrown: (signal: AbortSignal) => unknown) => {
+    const q = fakeQueue([row(1, JOB_A)])
+    await runWorker({ dbFor: q.dbFor, registry: registryOf(throwsAfterAbort(thrown)), policy: fast, budgetMs: 40, claimReserveMs: 0, log: vi.fn(), random: noRandom })
+    return q.named('job_fail')[0]!.args
+  }
+
+  it('dead-letters a PermanentJobError thrown after the budget aborted', async () => {
+    const args = await failArgsAfterAbort(() => new PermanentJobError('gone'))
+    expect(args).toMatchObject({ p_give_up: true, p_reason: 'permanent' })
+  })
+
+  it.each([
+    ['an ordinary Error', () => new Error('unrelated')],
+    ['a TimeoutError', () => new DOMException('its own timeout', 'TimeoutError')],
+  ])('gives %s thrown after the abort the normal backoff', async (_label, thrown) => {
+    expect(await failArgsAfterAbort(thrown)).toMatchObject({ p_retry_in_seconds: 10, p_give_up: false })
+  })
+
+  it.each([
+    ['the signal\'s reason', (signal: AbortSignal) => signal.reason],
+    ['an AbortError', () => new DOMException('aborted', 'AbortError')],
+    ['an AbortError that is not an Error instance', () => ({ name: 'AbortError' })],
+  ])('retries in 5 s when %s is thrown after the abort', async (_label, thrown) => {
+    expect(await failArgsAfterAbort(thrown)).toMatchObject({ p_retry_in_seconds: 5, p_give_up: false, p_reason: 'failed' })
+  })
+
+  it('gives an AbortError the normal backoff when the budget has not aborted', async () => {
+    const q = fakeQueue([row(1, JOB_A)])
+    const h = handler([['own', () => { throw new DOMException('its own abort', 'AbortError') }]])
+    await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn(), random: noRandom })
+    expect(q.named('job_fail')[0]!.args).toMatchObject({ p_retry_in_seconds: 10, p_give_up: false })
   })
 
   it('does not use the 5 s retry for an ordinary failure', async () => {

@@ -133,8 +133,10 @@ declare
   v_ts text := extract(epoch from now())::bigint::text;
   v_sig text;
 begin
-  select decrypted_secret into v_url from vault.decrypted_secrets where name = 'jobs_kick_url';
-  select decrypted_secret into v_secret from vault.decrypted_secrets where name = 'jobs_kick_secret';
+  -- Trimmed, as the Edge Function and the worker trim theirs: a pasted newline
+  -- would otherwise change the key and every kick would get 401.
+  select btrim(decrypted_secret, E' \t\r\n') into v_url from vault.decrypted_secrets where name = 'jobs_kick_url';
+  select btrim(decrypted_secret, E' \t\r\n') into v_secret from vault.decrypted_secrets where name = 'jobs_kick_secret';
   if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' then
     return false;
   end if;
@@ -147,9 +149,10 @@ begin
       'x-nxgp-jobs-timestamp', v_ts,
       'x-nxgp-jobs-signature', v_sig
     ),
-    -- Timeouts nest: the worker stops claiming after an 8 s budget, the kicker
-    -- gives up on it after 10 s, and this waits 15 s. A step already running
-    -- can overrun the budget, so an occasional kicker 504 is benign.
+    -- Timeouts nest: the worker has an 8 s budget and claims nothing new in
+    -- its last 3 s, the kicker gives up on it after 10 s, and this waits 15 s.
+    -- A step already running can overrun the budget, so the kicker may answer
+    -- 504; that is benign if later ticks drain the queue.
     timeout_milliseconds := 15000
   );
   return true;
@@ -165,7 +168,13 @@ as $$
 begin
   perform jobs.relay_outbox(100);
   if exists (select 1 from pgmq.q_jobs where vt <= clock_timestamp()) then
-    perform jobs.kick_worker();
+    -- A kick that fails (an unusable URL in Vault, say) must not roll back the
+    -- relay above. sqlstate only: the error message could hold the URL.
+    begin
+      perform jobs.kick_worker();
+    exception when others then
+      raise warning 'jobs.tick: kick failed (%)', sqlstate;
+    end;
   end if;
 end
 $$;

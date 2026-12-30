@@ -24,7 +24,12 @@ export type JobContext = {
   event: JobEvent | null
   /** Outputs of the steps already finished, from this run or an earlier one. */
   outputs: Record<string, Record<string, unknown>>
-  /** Aborts when the worker's time budget runs out. */
+  /**
+   * Aborts when the worker's time budget runs out. supabase-js returns an abort
+   * as an ordinary error object, so call `signal.throwIfAborted()` before
+   * throwing your own error after a failed query; otherwise a job the budget
+   * cut off waits for the backoff.
+   */
   signal: AbortSignal
   log: JobLog
 }
