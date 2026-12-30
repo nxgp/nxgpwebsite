@@ -147,8 +147,9 @@ describe('every service write leaves audit rows and one event in one transaction
       org_id: orgId,
       actor_type: 'user',
       actor_id: ana.userId,
-      status: 'pending',
     })
+    // The cron relay (every 30 s) may already have published it.
+    expect(['pending', 'published']).toContain(event.status)
 
     // Everything the transaction wrote shares its tx_id: one event, the expected audit rows, all by the caller.
     const sameTxEvents = await admin.from('domain_events').select('id').eq('tx_id', event.tx_id)

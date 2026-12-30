@@ -15,6 +15,7 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
     "incremental": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -37,9 +38,11 @@
     "src/**/*.tsx",
     ".next/types/**/*.ts",
     "*.ts",
-    ".next/dev/types/**/*.ts"
+    ".next/dev/types/**/*.ts",
+    "supabase/functions/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "supabase/functions/**/index.ts"
   ]
 }

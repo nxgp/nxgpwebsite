@@ -3,7 +3,7 @@
 -- trigger, or a write that skips the event fails CI.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(22);
 
 select is_empty(
   $$ select c.relname from pg_class c
@@ -64,6 +64,71 @@ select case
     'anon and authenticated have no usage on the pgmq schema'
   )
 end;
+
+-- Background jobs (pgmq, the jobs schema, pg_net). Nothing in pgmq or jobs is for
+-- the API roles: the worker reaches the queues only through the job_* functions.
+select ok(
+  not has_schema_privilege('anon', 'jobs', 'USAGE')
+  and not has_schema_privilege('authenticated', 'jobs', 'USAGE'),
+  'anon and authenticated have no usage on the jobs schema'
+);
+select ok(
+  not has_schema_privilege('service_role', 'jobs', 'USAGE')
+  and not has_schema_privilege('service_role', 'pgmq', 'USAGE'),
+  'service_role has no usage on the jobs or pgmq schemas'
+);
+select is_empty(
+  $$ select c.oid::regclass::text from pg_class c
+     where c.relnamespace in ('jobs'::regnamespace, 'pgmq'::regnamespace)
+       and c.relkind in ('r', 'p', 'v', 'm', 'f')
+       and exists (
+         select 1 from unnest(array['anon', 'authenticated', 'service_role']) r
+         where has_table_privilege(r, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+            or has_any_column_privilege(r, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+       ) $$,
+  'anon, authenticated and service_role have no privileges on any table in jobs or pgmq, queue tables included'
+);
+select is_empty(
+  $$ select p.oid::regprocedure::text from pg_proc p
+     where p.pronamespace = 'pgmq'::regnamespace
+       and (has_function_privilege('anon', p.oid, 'EXECUTE')
+            or has_function_privilege('authenticated', p.oid, 'EXECUTE')
+            or has_function_privilege('service_role', p.oid, 'EXECUTE')) $$,
+  'anon, authenticated and service_role cannot execute any pgmq function'
+);
+-- The worker API: service_role runs it, signed-in users never do.
+select is_empty(
+  $$ select p.oid::regprocedure::text from pg_proc p
+     where p.pronamespace = 'public'::regnamespace
+       and has_function_privilege('service_role', p.oid, 'EXECUTE')
+       and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+       and p.proname !~ '^job_' $$,
+  'every function in public that service_role can run and authenticated cannot is named job_*'
+);
+-- pg_net's grants to anon and authenticated can't be revoked (supabase_admin owns
+-- them), so nothing they can call may reach it, and nothing may carry a bypass
+-- credential or the app's host.
+select is_empty(
+  $$ select p.oid::regprocedure::text from pg_proc p
+     where p.pronamespace in ('public'::regnamespace, 'app'::regnamespace, 'jobs'::regnamespace)
+       and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+       and p.prosrc ~* '\mnet\.' $$,
+  'no function that anon or authenticated can execute, in public, app or jobs, mentions net.'
+);
+select is_empty(
+  $$ select p.oid::regprocedure::text from pg_proc p
+     where p.pronamespace in ('app'::regnamespace, 'jobs'::regnamespace)
+       and (p.prosrc ~* 'bypass' or p.prosrc ~* 'vercel') $$,
+  'no function in app or jobs mentions a bypass or Vercel'
+);
+-- A platform default we can't change, recorded so that a change shows up: Supabase
+-- grants usage on net to anon and authenticated, and they can read the requests
+-- pg_net has queued until it sends them. Hence the short-lived signature (see
+-- the Background jobs section of supabase/README.md).
+select ok(
+  has_schema_privilege('anon', 'net', 'USAGE') and has_schema_privilege('authenticated', 'net', 'USAGE'),
+  'platform default: anon and authenticated have usage on net (not revocable by postgres)'
+);
 
 -- Every write is audited. Trigger type bits: 1 row, 2 before, 4 insert, 8 delete,
 -- 16 update, 64 instead of. 29 is an AFTER ROW trigger for insert, update and delete.

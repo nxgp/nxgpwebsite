@@ -69,11 +69,15 @@ migrations create get no `execute` for `anon` or `authenticated`, in `public`
 or `app`, unless a migration grants it. `service_role` can execute new
 functions in `public` but not in `app`.
 
-Extension functions can keep `execute` for `public`. When `pgmq` and `pg_cron`
-are installed on the local stack (no migration installs them yet), `anon` and
-`authenticated` hold `execute` on both `pgmq.drop_queue` overloads and on five
-of the seven `cron` functions. They can't call them only because they have no
-`usage` on the `pgmq` and `cron` schemas.
+Extension functions can keep `execute` for `public`. With `pgmq` and `pg_cron`
+installed on a fresh local stack, `anon` and `authenticated` hold `execute` on
+both `pgmq.drop_queue` overloads and on five of the seven `cron` functions.
+They can't call them only because they have no `usage` on the `pgmq` and `cron`
+schemas. The jobs migration (`..._jobs_queue_and_worker_api.sql`) installs
+`pgmq`, `pg_cron` and `pg_net`, and revokes `execute` on every `pgmq` function
+from `public`, `anon`, `authenticated` and `service_role`. `cron` keeps its
+rule: nobody but `postgres` gets `usage`. `pg_net` is the exception, see
+"Background jobs" below.
 
 - Before a migration grants `usage` on an extension schema whose functions
   `postgres` owns (such as `pgmq`), it must revoke `execute` from `public`,
@@ -86,8 +90,9 @@ of the seven `cron` functions. They can't call them only because they have no
   `execute` grant on the `cron` functions, which `supabase_admin` owns and
   granted, so `anon` and `authenticated` must never get `usage` on `cron`.
 - `tests/rls_coverage.test.sql` fails if `anon` or `authenticated` has `usage`
-  on `cron` or `pgmq`. A migration that grants `usage` on `pgmq` must change
-  that test.
+  on `cron`, `pgmq` or `jobs`, or any privilege on a table in `pgmq` or `jobs`,
+  or can execute a `pgmq` function. A migration that grants any of that must
+  change that test.
 
 ## Audit log and domain events
 
@@ -97,8 +102,9 @@ change, so a rolled-back change leaves nothing behind.
 - `audit_log` says who changed what. A row trigger writes one entry for every
   insert, update and delete on an audited table, with the before and after rows.
 - `domain_events` is the outbox. A service function calls
-  `app.emit_event(type, subject_type, subject_id, payload, org_id)` and a relay
-  (a later PR) publishes the event. Event types look like `organization.renamed`.
+  `app.emit_event(type, subject_type, subject_id, payload, org_id)` and the
+  relay (see "Background jobs") publishes the event. Event types look like
+  `organization.renamed`.
 
 Entries and events share a `tx_id` (the transaction id) when they come from one
 write.
@@ -165,10 +171,12 @@ not a business event.
 
 ### Relay columns
 
-For the relay in PR 3, `domain_events` has `status` (`pending`, `processing`,
+For the relay, `domain_events` has `status` (`pending`, `processing`,
 `published`, `dead`), `attempts`, `available_at` (not before), `last_attempt_at`,
 `published_at` and `last_error`. `service_role` can read events and update only
-those columns. A partial index covers pending events by `available_at`.
+those columns. A partial index covers pending events by `available_at`. The
+relay never uses `processing`, because it hands an event off in one transaction,
+and never touches an event that is in it.
 
 ### Adding a table
 
@@ -189,6 +197,310 @@ those columns. A partial index covers pending events by `available_at`.
 A table that is itself an append-only log can be excluded from the trigger
 check, but that change belongs in `tests/rls_coverage.test.sql` and needs review.
 
+## Background jobs
+
+Multi-step work (anything slow, or that has to survive a restart) runs as a
+job. A job is a message on a `pgmq` queue. A worker, a Next.js route, claims it,
+runs its steps and acknowledges it. The database half is two migrations:
+`..._jobs_queue_and_worker_api.sql` and `..._outbox_relay_and_schedule.sql`.
+
+### The flow
+
+```
+service write --same transaction--> domain_events (pending)
+pg_cron, every 30 s: jobs.tick()
+  1. jobs.relay_outbox(): per event, one message per subscription on `jobs`,
+     and the event becomes published, in one transaction
+  2. if a job is due and Vault has the kick settings: jobs.kick_worker()
+        pg_net --> jobs-kick Edge Function --> worker route
+worker: job_relay_outbox, then job_claim --> run steps (job_complete_step)
+        --> job_succeed | job_fail
+```
+
+The relay lives in SQL so that the message and the event's new status commit
+together: no event is handed off twice or lost. It also runs with no worker
+URL, so a local database or an unconfigured staging still relays events and
+queues jobs; it just never runs them. The worker calls the relay too, so a kick
+processes fresh events straight away.
+
+### Tables and queues
+
+- `pgmq` queue `jobs`: the work. Messages look like
+  `{"v":1,"job_id":"job_...","type":"<job type>","payload":{...},"event":{...} or null}`.
+  `event` has `id`, `type`, `org_id`, `subject_type`, `subject_id` and
+  `occurred_at` (the relay fills it; `job_enqueue` leaves it null).
+- `pgmq` queue `jobs_dead`: the dead-letter queue. Messages look like
+  `{"job":<original message>,"error":"...","attempts":n,"reason":"...","failed_at":"..."}`.
+  `reason` is `failed`, `permanent`, `unknown_type`, `invalid` or `crashed`.
+  Nothing reads it automatically.
+- `pgmq` archive tables `a_jobs` and `a_jobs_dead`: finished and handled
+  messages, kept 14 days.
+- `jobs.steps`: one checkpoint per finished step, `(job_id, step, output)`.
+- `jobs.subscriptions`: `(event_type, job_type)`. Which job types an event
+  type starts.
+
+The queue tables are logged, so messages survive a Postgres restart. None of
+these are reachable from the Data API or by `anon`, `authenticated` or
+`service_role`. The worker uses only these functions in `public`, which only
+`service_role` can run (each also checks the caller and refuses anyone else with
+42501, and clamps every number it is given):
+
+| Function | Does |
+|---|---|
+| `job_enqueue(p_type, p_payload, p_delay_seconds)` | Puts a job on the queue with no event. Returns its `job_id`. Delay 0 to 3600 s |
+| `job_claim(p_limit, p_visibility_seconds, p_max_attempts)` | Hands out due jobs: limit 1 to 50, hidden for 30 to 900 s, at most 1 to 10 attempts. Returns the message, the attempt number and the completed steps with their outputs |
+| `job_complete_step(p_job_id, p_step, p_output)` | Records a checkpoint. The first one for a step wins |
+| `job_succeed(p_msg_id)` | Archives the job |
+| `job_fail(p_msg_id, p_error, p_retry_in_seconds, p_give_up, p_reason)` | Retry in 1 to 3600 s, or move to `jobs_dead` and archive. Returns `retrying`, `dead` or `missing` |
+| `job_relay_outbox(p_limit)` | Runs the relay for up to 1 to 500 events |
+
+### Retry and dead-letter rules
+
+The retry policy (the numbers) lives in the worker, `src/server/jobs/retry.ts`.
+The SQL clamps what the worker asks for and does the dead-letter move.
+
+| Case | What happens |
+|---|---|
+| A step throws | Before attempt 5: retry after 30 s doubled each attempt (30, 60, 120, 240 s), capped at 15 min, plus up to 10% jitter. Attempt 5: `jobs_dead`, reason `failed` |
+| A permanent error, an unknown job type or a bad message | `jobs_dead` at once (`permanent`, `unknown_type`, `invalid`) |
+| The worker dies mid-job (crash, timeout, deploy) | No acknowledgement, so the message reappears after its visibility timeout (120 s) and counts as an attempt. After more than 5 reads, `job_claim` moves it to `jobs_dead` with reason `crashed` |
+| A retried job | Steps with a checkpoint are skipped and get their stored outputs |
+| Success | Archived. The archive and the checkpoints are kept 14 days, then purged daily |
+| `jobs_dead` | Kept until someone acts on it (below) |
+| An event the relay can't publish | Retried after 30 s doubled each attempt, capped at 1 hour. The 10th failure makes it `dead` (below) |
+
+The error text in the dead-letter message is cut to 2000 characters by the
+database. The worker sends only `Name: message`, cut to 500 characters, with no
+stack and no payload; steps must not put a secret in an error message.
+
+How a run behaves (`src/server/jobs/worker.ts`):
+
+- It first calls `job_relay_outbox(100)`, then claims one job at a time (hidden
+  for 120 s) until the queue is empty, 25 jobs are done or 45 s have passed.
+  Claiming one at a time means nothing is claimed and left waiting behind a
+  slow job. The signal a step gets (`ctx.signal`) aborts when the 45 s are up.
+- Each step that has no checkpoint runs, then `job_complete_step` stores its
+  output. After the last step, `job_succeed` archives the message.
+- A `PermanentJobError` (`src/server/jobs/types.ts`), an unknown job type or a
+  malformed message goes straight to `jobs_dead`. Any other error retries
+  until attempt 5.
+- If an acknowledgement (checkpoint, success or failure) can't be sent, the
+  worker logs it and moves on. The message reappears after its visibility
+  timeout, the same path as a crash.
+- It logs one JSON line per job (type, job id, attempt, outcome, milliseconds)
+  and returns only counts. Never payloads or environment values.
+
+### Step idempotency
+
+Delivery is at least once. A step can run twice if the worker dies after its
+side effect and before `job_complete_step`. So every step with a side effect
+must be safe to repeat: use a natural key, an upsert, or check first. Write the
+checkpoint right after the effect, and put what later steps need in its output.
+
+### Adding a job type
+
+1. Name the job type, lowercase with dots (`notification.send_welcome`). It
+   matches `^[a-z][a-z0-9_.:-]{0,63}$`.
+2. To start it from a domain event, add a subscription in a migration:
+
+   ```sql
+   insert into jobs.subscriptions (event_type, job_type)
+   values ('organization.created', 'notification.send_welcome');
+   ```
+
+   One event can start several job types, and the job gets the event's payload
+   and an `event` object. For a job no event starts, call `job_enqueue`.
+3. Add the handler, its steps and its tests in `src/server/jobs/`, and register
+   it in `src/server/jobs/registry.ts`. A job type with no handler goes to
+   `jobs_dead` as `unknown_type`. A handler is `{ type, steps }`; each step is
+   `{ name, run(ctx) }` and returns the JSON object to checkpoint. `ctx` has the
+   job's database client (`ctx.db`), the event and payload, the outputs of
+   earlier steps (`ctx.outputs`) and `ctx.signal`. Throw `PermanentJobError`
+   when a retry can't help. Anything `ctx.db` writes is audited as
+   `('system', <job type>)`.
+
+`sample.organization_digest` (`src/server/jobs/sample-organization-digest.ts`)
+is the sample: a read-only, three-step digest of a new organization
+(`load_organization`, `count_members`, `record_digest`), started by
+`organization.created`. It sends nothing and writes no rows.
+
+### The worker route, the kicker and the signature
+
+- `POST /exchange/api/jobs/worker` is `src/app/api/jobs/worker/route.ts`, a
+  wrapper over `handleWorkerRequest` in `src/server/jobs/http.ts`. In order:
+  flag off, 404; `JOBS_WORKER_SECRET` unset, 404 (so where jobs aren't
+  configured the route looks like it doesn't exist); signature missing, wrong
+  or stale, 401 with an empty body; `SUPABASE_URL` or `SUPABASE_SECRET_KEY`
+  missing or unusable, 503 with an empty body (the log names the variables);
+  otherwise it runs the worker and answers 200 with
+  `{ relayed, succeeded, retried, dead }` and nothing else.
+- `supabase/functions/jobs-kick/` is the Edge Function the database calls (see
+  "The pg_net constraint"). It checks the database's signature, then makes one
+  POST to `JOBS_WORKER_URL` with the host's bypass header and a fresh worker
+  signature, and returns only `{"worker_status": <number>}`. It forwards
+  nothing from the incoming request, doesn't follow redirects, gives up after
+  10 s (504; a network error is 502), and refuses a `JOBS_WORKER_URL` that
+  isn't https or doesn't end in `/exchange/api/jobs/worker` (503). Its logic is
+  in `handler.ts`, with no Deno globals, so vitest covers it; `index.ts` is the
+  `Deno.serve` line. JWT verification is off for it (`config.jsonc`), because
+  the database can't hold a JWT safely; the HMAC is its authentication.
+- A signature is two headers: `x-nxgp-jobs-timestamp` (unix seconds, a decimal
+  string) and `x-nxgp-jobs-signature` (lowercase hex HMAC-SHA256, under the
+  key, of `v1:<purpose>:<timestamp>`). The purpose is `jobs-kick` (database to
+  kicker, key `JOBS_KICK_SECRET`) or `jobs-worker` (kicker to worker, key
+  `JOBS_WORKER_SECRET`), so one can't be replayed as the other. Accepted within
+  120 s of the receiver's clock, either side.
+  `src/server/jobs/signature.ts` signs and verifies with Web Crypto only; the
+  kicker keeps a byte-identical copy (it can't import from `src/` when
+  deployed), and a unit test fails if the two differ. The test vectors in that
+  test are the ones `tests/jobs_schedule.test.sql` uses.
+- Run the kicker locally with `supabase/functions/.env` (gitignored, copied
+  from `functions/.env.example`):
+  `pnpm --filter exchange exec supabase functions serve jobs-kick --env-file supabase/functions/.env`.
+  An unsigned POST to `http://127.0.0.1:54321/functions/v1/jobs-kick` gets 401
+  from the function itself (an empty body), which shows the HMAC check is what
+  guards it.
+
+### The secret key
+
+`SUPABASE_SECRET_KEY` bypasses RLS, so only the jobs module reads it:
+`src/server/db/admin.ts` (`createJobsSupabase(jobName)`) and `src/server/jobs/`.
+`.oxlintrc.json` enforces it: nothing outside `src/server/jobs/` may import
+`src/server/db/admin`, and nothing outside `src/server/jobs/` and
+`src/app/api/jobs/` may import the jobs module. So pages, server actions,
+services and Scout can't reach it; they start a job by writing a domain event.
+`createJobsSupabase` sends the job name as `x-nxgp-job`, refuses a publishable
+key in `SUPABASE_SECRET_KEY`, and never puts a value in an error. Set it in
+Vercel for Preview only; leave Production unset.
+
+### Inspecting jobs
+
+Run these as `postgres` (the SQL editor, or `psql` against the local stack):
+
+```sql
+select * from pgmq.metrics('jobs');                       -- queue length, oldest message age
+select msg_id, read_ct, vt, message from pgmq.q_jobs order by msg_id;          -- waiting or running
+select msg_id, archived_at, message from pgmq.a_jobs order by archived_at desc limit 20;
+select * from jobs.steps where job_id = 'job_...';        -- checkpoints of one job
+select msg_id, message ->> 'reason' as reason, message ->> 'error' as error,
+       message -> 'job' ->> 'type' as type, message ->> 'failed_at' as failed_at
+  from pgmq.q_jobs_dead order by msg_id;
+select jobname, schedule, active from cron.job;
+select status, return_message, start_time from cron.job_run_details order by start_time desc limit 10;
+select id, type, attempts, last_error from public.domain_events where status = 'dead';
+```
+
+A job in `q_jobs` with `vt` in the future is claimed or waiting to retry.
+
+### Requeue a dead job, retry a dead event
+
+After fixing the cause, as `postgres`:
+
+```sql
+select jobs.requeue_dead(<msg_id from pgmq.q_jobs_dead>);   -- returns the job_id
+select jobs.retry_event('evt_...');                          -- a dead event back to pending
+```
+
+`requeue_dead` puts the job back on `jobs` with a fresh read count (attempt 1)
+and keeps its checkpoints, so finished steps are not run again. `retry_event`
+makes the event pending and due now, and resets its attempts to 0, so it gets a
+fresh budget of 10 attempts. Its `last_error` stays until the next attempt.
+
+### The pg_net constraint
+
+`pg_net` sends the kick. Supabase gives `anon` and `authenticated` `usage` on
+the `net` schema, `execute` on `net.http_post` and `select` on
+`net.http_request_queue`. `postgres` can't revoke any of it, because
+`supabase_admin` owns those objects. So any role that can log in can read the
+requests `pg_net` has queued but not yet sent, headers included. What we do
+about it:
+
+- `net` is never an exposed API schema (`config.jsonc`, `api.schemas`), and no
+  function that `anon` or `authenticated` can run mentions `net.`.
+- The request holds a URL, a timestamp and an HMAC signature that is only
+  accepted for two minutes. It never holds the signing key. A leaked signature
+  can at most trigger one more worker run.
+- The kick goes to the `jobs-kick` Edge Function. Anything the app's host needs
+  for automation lives in that function's secrets, never in the database. No
+  function in `app` or `jobs` mentions it.
+- The kick URL and signing key are in Vault (`jobs_kick_url`, `jobs_kick_secret`).
+  Supabase also lets `service_role` read decrypted Vault secrets over SQL, which
+  we can't change. `service_role` is the secret key, which is more powerful than
+  this key already.
+
+`tests/rls_coverage.test.sql` checks these, and records the `net` grants so a
+change in the platform default shows up.
+
+### The cron jobs
+
+Both run as `postgres` and hold no secrets, only function calls. A new
+environment gets them from the migrations alone.
+
+- `nxgp-jobs-tick`, every 30 seconds: `select jobs.tick()`. It relays due
+  events, then kicks the worker if a job is due. With no due job it makes no
+  HTTP call.
+- `nxgp-jobs-maintenance`, daily at 03:17: `select jobs.purge()`. It deletes
+  archived jobs and dead letters older than 14 days, the checkpoints of jobs
+  that are gone, and `cron.job_run_details` older than 7 days.
+
+Locally the tick runs too. With no Vault entries it relays and queues but sends
+nothing, so jobs wait for a worker you start yourself. On staging, the tick only
+reaches the worker once Vault has `jobs_kick_url` and `jobs_kick_secret` and
+the `jobs-kick` function is deployed with its secrets. Without them, events are
+still relayed and jobs still queue.
+
+### Staging setup for jobs
+
+A person does these (nothing here is committed or scripted), in this order:
+
+1. Push the migrations (see "Hosted projects").
+2. Deploy the function: `supabase functions deploy jobs-kick` (the `verify_jwt`
+   setting comes from `config.jsonc`).
+3. Set its secrets with `supabase secrets set`: `JOBS_KICK_SECRET` and
+   `JOBS_WORKER_SECRET` (each 32 or more random bytes, different from each
+   other), `JOBS_WORKER_URL` (the Preview to test, ending in
+   `/exchange/api/jobs/worker`) and `VERCEL_PROTECTION_BYPASS` (the project's
+   Protection Bypass for Automation secret from Vercel). Pointing the cron at
+   another Preview means changing `JOBS_WORKER_URL` only.
+4. Store the database's two settings in Vault through the dashboard's Vault
+   page, not the SQL editor (its history keeps query text): `jobs_kick_url`
+   (the function's URL) and `jobs_kick_secret` (the same value as the
+   function's `JOBS_KICK_SECRET`).
+5. In Vercel, Exchange project, **Preview** only: `SUPABASE_URL`,
+   `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `JOBS_WORKER_SECRET`
+   (the same value as the function's), and `EXCHANGE_ENABLED=true` for the
+   branch under test. Production gets none of them. Redeploy that Preview:
+   env vars and the bypass secret only apply to new deployments.
+
+Until steps 2 to 4 are done the tick still relays events and queues jobs; it
+just doesn't kick the worker.
+
+### Staging smoke test
+
+After the staging setup is done, run this as `postgres` in the SQL editor. The
+sample job's first step fails permanently when the organization doesn't exist,
+so the job ends in `jobs_dead` with reason `permanent`. That proves the whole
+path: cron, `jobs-kick`, the worker, the dead-letter move.
+
+```sql
+select public.job_enqueue('sample.organization_digest', '{"organization_id":"org_00000000000000000000000000"}');
+```
+
+Wait about a minute (the tick runs every 30 seconds), then:
+
+```sql
+select id, status_code, error_msg, created from net._http_response order by created desc limit 5;  -- the kick: status 200
+select msg_id, read_ct, vt, message from pgmq.q_jobs;                                              -- empty
+select msg_id, archived_at, message from pgmq.a_jobs order by archived_at desc limit 5;            -- the original, archived
+select msg_id, message ->> 'reason' as reason, message ->> 'error' as error from pgmq.q_jobs_dead; -- reason: permanent
+```
+
+If `net._http_response` has no new row, the tick isn't kicking: check the two
+Vault entries, `cron.job_run_details`, and that the function is deployed. If it
+has a row with a 4xx or 5xx status, the kick reached the function but not the
+worker. When you are done, delete the test dead letter:
+`select pgmq.delete('jobs_dead', <msg_id>);`.
+
 ## Application code
 
 Only `src/server/` may import `@supabase/*` (oxlint enforces this).
@@ -197,6 +509,8 @@ Only `src/server/` may import `@supabase/*` (oxlint enforces this).
   the signed-in user, using the publishable key, so RLS always applies.
 - `src/server/services/`: the service layer. Each function takes that client
   as its first argument.
+- `src/server/db/admin.ts` and `src/server/jobs/`: background jobs, with the
+  secret key. Reached only from the worker route (see "The secret key").
 
 ## Hosted projects
 

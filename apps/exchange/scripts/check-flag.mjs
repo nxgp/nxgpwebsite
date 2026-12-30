@@ -8,7 +8,8 @@
  *   flag unset: every path under /exchange, nested, API and asset paths
  *               included, answers 404 with no page content and a noindex header.
  *   flag on:    /exchange answers 200 with the page and the three entry points
- *               in the body.
+ *               in the body. The jobs worker route (POST only) answers an
+ *               unsigned POST with 401 and an empty body, and GET with 405.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -33,6 +34,7 @@ const OFF_PATHS = [
   ['GET', '/exchange/sign-in'],
   ['GET', '/exchange/api/health'],
   ['POST', '/exchange/api/briefs'],
+  ['POST', '/exchange/api/jobs/worker'],
 ]
 // A real asset from this build, so the check covers static files too.
 const chunk = readdirSync(path.join(root, '.next', 'static', 'chunks')).find((f) => f.endsWith('.js'))
@@ -53,9 +55,9 @@ const freePort = () =>
     })
   })
 
-async function withServer(flag, fn) {
+async function withServer(flag, fn, extraEnv = {}) {
   const port = await freePort()
-  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1' }
+  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', ...extraEnv }
   // '' rather than deleting it: `next start` loads .env.local, which only fills
   // variables that are undefined, so a local EXCHANGE_ENABLED=true can't leak in.
   env.EXCHANGE_ENABLED = flag ?? ''
@@ -111,10 +113,20 @@ await withServer('true', async (base) => {
     res.headers.get('x-robots-tag') === 'noindex, nofollow',
     'flag on: GET /exchange is missing X-Robots-Tag',
   )
-})
+
+  // The worker route. With the flag on and its secret set, a request with no
+  // signature is refused with an empty body, and only POST is routed.
+  const unsigned = await fetch(base + '/exchange/api/jobs/worker', { method: 'POST', body: '{}', redirect: 'manual' })
+  check(unsigned.status === 401, `flag on: unsigned POST /exchange/api/jobs/worker returned ${unsigned.status}, want 401`)
+  check((await unsigned.text()) === '', 'flag on: unsigned POST /exchange/api/jobs/worker has a body, want empty')
+  const wrongMethod = await fetch(base + '/exchange/api/jobs/worker', { redirect: 'manual' })
+  check(wrongMethod.status === 405, `flag on: GET /exchange/api/jobs/worker returned ${wrongMethod.status}, want 405`)
+}, { JOBS_WORKER_SECRET: 'check-flag-test-secret-not-a-real-secret' })
 
 if (failures.length) {
   console.error(`check-flag: FAIL\n  ${failures.join('\n  ')}`)
   process.exit(1)
 }
-console.log(`check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points`)
+console.log(
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points and guards the jobs worker route`,
+)
