@@ -1,0 +1,130 @@
+-- Extra fixtures for the account-type tests. Included with \ir after
+-- _fixtures.psql, inside the test file's transaction, so everything here is
+-- rolled back. All people and organizations are fictional.
+--
+-- _fixtures.psql leaves email_confirmed_at null and adds no identities, so
+-- this file sets both explicitly. Sign-in methods are rows in auth.identities
+-- (provider: email, google, azure, github).
+--
+--   Ana, Ben  from _fixtures.psql: now confirmed, email identity (no types yet)
+--   Eve       confirmed, email identity, no users row (email has capitals)
+--   Fay       email not confirmed
+--   Gus       confirmed; an unlinked users row exists with a name and a different case of his email
+--   Hal       confirmed, github only
+--   Ida       confirmed, google only
+--   Ola       confirmed, google only (same as Ida; used for the developer refusal)
+--   Jon       confirmed, email + google + github
+--   Kim       confirmed, email + github
+--   Lou       confirmed, no identities
+--   Mia       confirmed, azure only
+--   Ned       confirmed; his email matches a users row already linked to Pia's Auth account
+--   Wes       linked, publisher type, member of a publisher organization, email identity
+--   Sam       linked, staff type, member of an nxgp organization, email identity
+--   Tom       like Sam, plus a google identity
+--   Una       linked, staff type, no nxgp membership, email identity
+--   Vic       linked, developer type, member of the nxgp organization, email identity
+
+insert into auth.users (id, email, aud, role, email_confirmed_at) values
+  ('00000000-0000-4000-8000-00000000000e', 'Eve@Example.Test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-00000000000f', 'fay@example.test', 'authenticated', 'authenticated', null),
+  ('00000000-0000-4000-8000-000000000010', 'gus@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000011', 'hal@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000012', 'ida@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000013', 'ola@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000014', 'jon@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000015', 'kim@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000016', 'lou@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000017', 'mia@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000018', 'ned@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-000000000019', 'pia@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-00000000001a', 'wes@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-00000000001b', 'sam@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-00000000001c', 'tom@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-00000000001d', 'una@example.test', 'authenticated', 'authenticated', now()),
+  ('00000000-0000-4000-8000-00000000001e', 'vic@example.test', 'authenticated', 'authenticated', now());
+
+update auth.users set email_confirmed_at = now()
+where id in ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b');
+
+-- Email identities for everyone who signs in by email link. Lou has none.
+insert into auth.identities (provider_id, user_id, identity_data, provider)
+select u.id::text, u.id, jsonb_build_object('sub', u.id::text, 'email', u.email), 'email'
+from auth.users u
+where u.id in (
+  '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b',
+  '00000000-0000-4000-8000-00000000000e', '00000000-0000-4000-8000-00000000000f',
+  '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000014',
+  '00000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-000000000018',
+  '00000000-0000-4000-8000-000000000019', '00000000-0000-4000-8000-00000000001a',
+  '00000000-0000-4000-8000-00000000001b', '00000000-0000-4000-8000-00000000001c',
+  '00000000-0000-4000-8000-00000000001d', '00000000-0000-4000-8000-00000000001e'
+);
+
+-- OAuth identities. provider_id is the provider's own subject for the person.
+insert into auth.identities (provider_id, user_id, identity_data, provider) values
+  ('gh-hal', '00000000-0000-4000-8000-000000000011', '{"sub":"gh-hal","email":"hal@example.test"}', 'github'),
+  ('gg-ida', '00000000-0000-4000-8000-000000000012', '{"sub":"gg-ida","email":"ida@example.test"}', 'google'),
+  ('gg-ola', '00000000-0000-4000-8000-000000000013', '{"sub":"gg-ola","email":"ola@example.test"}', 'google'),
+  ('gg-jon', '00000000-0000-4000-8000-000000000014', '{"sub":"gg-jon","email":"jon@example.test"}', 'google'),
+  ('gh-jon', '00000000-0000-4000-8000-000000000014', '{"sub":"gh-jon","email":"jon@example.test"}', 'github'),
+  ('gh-kim', '00000000-0000-4000-8000-000000000015', '{"sub":"gh-kim","email":"kim@example.test"}', 'github'),
+  ('az-mia', '00000000-0000-4000-8000-000000000017', '{"sub":"az-mia","email":"mia@example.test"}', 'azure'),
+  ('gg-tom', '00000000-0000-4000-8000-00000000001c', '{"sub":"gg-tom","email":"tom@example.test"}', 'google');
+
+-- Gus has a users row that no Auth account is linked to yet, with a name and
+-- his email in other capitals. Pia is linked and owns ned@example.test.
+-- Sam, Tom, Una, Vic and Wes are linked already.
+insert into public.users (id, auth_user_id, email, name) values
+  ('usr_00000000000000000000000G01', null, 'Gus@Example.Test', 'Gus Original'),
+  ('usr_00000000000000000000000P01', '00000000-0000-4000-8000-000000000019', 'ned@example.test', 'Pia'),
+  ('usr_00000000000000000000000W01', '00000000-0000-4000-8000-00000000001a', 'wes@example.test', 'Wes'),
+  ('usr_00000000000000000000000S01', '00000000-0000-4000-8000-00000000001b', 'sam@example.test', 'Sam'),
+  ('usr_00000000000000000000000T01', '00000000-0000-4000-8000-00000000001c', 'tom@example.test', 'Tom'),
+  ('usr_00000000000000000000000N01', '00000000-0000-4000-8000-00000000001d', 'una@example.test', 'Una'),
+  ('usr_00000000000000000000000V01', '00000000-0000-4000-8000-00000000001e', 'vic@example.test', 'Vic');
+
+insert into public.organizations (id, kind, name) values
+  ('org_0000000000000000000000PB01', 'publisher', 'Pub One'),
+  ('org_0000000000000000000000NXG1', 'nxgp', 'NXGP Staff Org');
+
+insert into public.memberships (org_id, user_id, role) values
+  ('org_0000000000000000000000PB01', 'usr_00000000000000000000000W01', 'owner'),
+  ('org_0000000000000000000000NXG1', 'usr_00000000000000000000000S01', 'member'),
+  ('org_0000000000000000000000NXG1', 'usr_00000000000000000000000T01', 'member'),
+  ('org_0000000000000000000000NXG1', 'usr_00000000000000000000000V01', 'member');
+
+-- Types that only an invitation grants, written here directly as the owner.
+insert into public.user_account_types (user_id, account_type, source) values
+  ('usr_00000000000000000000000W01', 'publisher', 'invitation'),
+  ('usr_00000000000000000000000S01', 'staff', 'invitation'),
+  ('usr_00000000000000000000000T01', 'staff', 'invitation'),
+  ('usr_00000000000000000000000N01', 'staff', 'invitation'),
+  ('usr_00000000000000000000000V01', 'developer', 'self_serve');
+
+-- JWT claims. Use as in _fixtures.psql. The _aal2 variants carry the claim
+-- Supabase Auth adds after MFA; without it the level is aal1. `nosub` is a
+-- signed-in role with no user at all.
+\set eve '{"sub":"00000000-0000-4000-8000-00000000000e","role":"authenticated"}'
+\set fay '{"sub":"00000000-0000-4000-8000-00000000000f","role":"authenticated"}'
+\set gus '{"sub":"00000000-0000-4000-8000-000000000010","role":"authenticated"}'
+\set hal '{"sub":"00000000-0000-4000-8000-000000000011","role":"authenticated"}'
+\set ida '{"sub":"00000000-0000-4000-8000-000000000012","role":"authenticated"}'
+\set ola '{"sub":"00000000-0000-4000-8000-000000000013","role":"authenticated"}'
+\set jon '{"sub":"00000000-0000-4000-8000-000000000014","role":"authenticated"}'
+\set kim '{"sub":"00000000-0000-4000-8000-000000000015","role":"authenticated"}'
+\set lou '{"sub":"00000000-0000-4000-8000-000000000016","role":"authenticated"}'
+\set mia '{"sub":"00000000-0000-4000-8000-000000000017","role":"authenticated"}'
+\set ned '{"sub":"00000000-0000-4000-8000-000000000018","role":"authenticated"}'
+\set wes '{"sub":"00000000-0000-4000-8000-00000000001a","role":"authenticated"}'
+\set sam '{"sub":"00000000-0000-4000-8000-00000000001b","role":"authenticated"}'
+\set tom '{"sub":"00000000-0000-4000-8000-00000000001c","role":"authenticated"}'
+\set una '{"sub":"00000000-0000-4000-8000-00000000001d","role":"authenticated"}'
+\set vic '{"sub":"00000000-0000-4000-8000-00000000001e","role":"authenticated"}'
+\set nosub '{"role":"authenticated"}'
+
+\set ana_aal2 '{"sub":"00000000-0000-4000-8000-00000000000a","role":"authenticated","aal":"aal2"}'
+\set dee_aal2 '{"sub":"00000000-0000-4000-8000-00000000000d","role":"authenticated","aal":"aal2"}'
+\set sam_aal2 '{"sub":"00000000-0000-4000-8000-00000000001b","role":"authenticated","aal":"aal2"}'
+\set tom_aal2 '{"sub":"00000000-0000-4000-8000-00000000001c","role":"authenticated","aal":"aal2"}'
+\set una_aal2 '{"sub":"00000000-0000-4000-8000-00000000001d","role":"authenticated","aal":"aal2"}'
+\set vic_aal2 '{"sub":"00000000-0000-4000-8000-00000000001e","role":"authenticated","aal":"aal2"}'

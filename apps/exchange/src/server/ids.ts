@@ -12,6 +12,7 @@ export const ID_PREFIXES = {
   auditEntry: 'aud',
   domainEvent: 'evt',
   job: 'job',
+  userAccountType: 'uat',
 } as const
 
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES]
@@ -23,6 +24,7 @@ export type MembershipId = PrefixedId<'mem'>
 export type AuditEntryId = PrefixedId<'aud'>
 export type DomainEventId = PrefixedId<'evt'>
 export type JobId = PrefixedId<'job'>
+export type UserAccountTypeId = PrefixedId<'uat'>
 
 // 26 Crockford base32 characters: digits and capitals without I, L, O, U.
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/

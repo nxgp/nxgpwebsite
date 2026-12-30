@@ -153,8 +153,8 @@ not a business event.
 - A signed-in user can only write as themselves, and only for an organization
   they belong to. A system actor or another user's id gets 42501.
 - `service_role` can name a system actor, or an existing user. It can't run
-  `create_organization`, `rename_organization` or `update_my_name`; those are
-  for signed-in users only.
+  `create_organization`, `rename_organization`, `update_my_name` or
+  `complete_sign_up`; those are for signed-in users only.
 - `anon` can't call it.
 - Row-change entries come only from the row trigger, so nobody can forge one
   here, `service_role` included. An action ending in `.insert`, `.update` or
@@ -196,6 +196,36 @@ and never touches an event that is in it.
 
 A table that is itself an append-only log can be excluded from the trigger
 check, but that change belongs in `tests/rls_coverage.test.sql` and needs review.
+
+## Account types
+
+`user_account_types` says which front door a user has: `developer`, `client`,
+`publisher` or `staff`, many per user. It grants no data access: every tenant
+policy uses memberships only, so a type row alone reads no organization data.
+Users can read their own rows. No signed-in user can write them; only the
+functions below do.
+
+- `public.complete_sign_up(type, name)` links the signed-in Auth account to a
+  `users` row (creating one, or linking an unlinked row with the same email)
+  and records a self-serve type. Only `developer` and `client` are self-serve;
+  `publisher` and `staff` come only through invitations. A person holds at most
+  one of developer or client (the rule lives in the function, not in a
+  constraint). Publisher can be added to either; staff is exclusive. Asking
+  again for the type already held writes nothing and emits nothing; a change
+  emits `user.signed_up`.
+- Sign-in methods: developer = email link or GitHub; client = email link,
+  Google or Microsoft (provider id `azure`); publisher and staff = email link
+  only. `complete_sign_up` checks every identity on the Auth account against the
+  requested type (developer or client) and refuses an account with no
+  identities. `app.is_staff()` refuses any OAuth identity for staff. Nothing
+  enforces the publisher rule yet; that comes with invitations, a later slice.
+- Names are stripped of leading and trailing whitespace, capped at 200
+  characters, stripped again and stored as null if empty. A name is never
+  rejected. The function is the one place this rule lives.
+- `app.current_aal()`, `app.has_account_type(type)` and `app.is_staff()` are the
+  helpers. Staff means the staff type, membership of an `nxgp` organization,
+  MFA verified (`aal2`) and no OAuth identity on the Auth account, all four
+  every time.
 
 ## Background jobs
 
@@ -577,6 +607,7 @@ Vault entries, that `cron.job_run_details` shows the tick running, and the
 Postgres log for `jobs.tick: kick failed` (cron reports success even then). When
 you are done, delete the test dead letter:
 `select pgmq.delete('jobs_dead', <msg_id>);`.
+
 
 ## Application code
 
