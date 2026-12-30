@@ -11,7 +11,10 @@
  *               a correctly signed request, so the flag guard alone blocks it.
  *   flag on:    /exchange answers 200 with the page and the three entry points
  *               in the body. The jobs worker route (POST only) answers an
- *               unsigned POST with 401 and an empty body, and GET with 405.
+ *               unsigned POST with 401 and an empty body, and GET with 405. A
+ *               correctly signed POST gets 503, not 401: the signature passed
+ *               and only the blank Supabase variables stopped it. That ties
+ *               the helper's signing to src/server/jobs/signature.ts.
  */
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
@@ -149,12 +152,29 @@ await withServer('true', async (base) => {
   check((await unsigned.text()) === '', 'flag on: unsigned POST /exchange/api/jobs/worker has a body, want empty')
   const wrongMethod = await fetch(base + '/exchange/api/jobs/worker', { redirect: 'manual' })
   check(wrongMethod.status === 405, `flag on: GET /exchange/api/jobs/worker returned ${wrongMethod.status}, want 405`)
-}, { JOBS_WORKER_SECRET: 'check-flag-test-secret-not-a-real-secret' })
+
+  // A correctly signed request gets past the signature check and stops at the
+  // blank Supabase variables (503, no worker run). 401 here means the helper's
+  // signature no longer matches src/server/jobs/signature.ts.
+  const signed = await fetch(base + '/exchange/api/jobs/worker', {
+    method: 'POST',
+    headers: { ...signedWorkerHeaders(), 'content-type': 'application/json' },
+    body: '{}',
+    redirect: 'manual',
+  })
+  check(signed.status === 503, `flag on: signed POST /exchange/api/jobs/worker returned ${signed.status}, want 503`)
+  check((await signed.text()) === '', 'flag on: signed POST /exchange/api/jobs/worker has a body, want empty')
+}, {
+  JOBS_WORKER_SECRET: FAKE_WORKER_SECRET,
+  // Blank, not unset: `next start` would fill unset ones from a local .env.local.
+  SUPABASE_URL: '',
+  SUPABASE_SECRET_KEY: '',
+})
 
 if (failures.length) {
   console.error(`check-flag: FAIL\n  ${failures.join('\n  ')}`)
   process.exit(1)
 }
 console.log(
-  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths and a signed worker request; flag on serves /exchange with the entry points and guards the jobs worker route`,
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths and a signed worker request; flag on serves /exchange with the entry points, refuses unsigned jobs worker calls and, for a correctly signed one, gets past the signature to 503`,
 )

@@ -5,10 +5,14 @@ import { readWorkerSecret } from './env'
 import { verify } from './signature'
 import { runWorker } from './worker'
 
-// Timeouts nest, so a normal run never looks like a failure: the worker stops
-// claiming after 8 s (WORKER_BUDGET_MS), the jobs-kick function gives up on the
-// route after 10 s, and pg_net waits 15 s for the function. The route's
-// maxDuration (60 s) only covers a step that overruns the budget.
+// Timeouts nest: the worker stops after 8 s (WORKER_BUDGET_MS), the jobs-kick
+// function gives up on the route after 10 s, and pg_net waits 15 s for the
+// function. The 8 s is measured inside runWorker, after the cold start, the
+// signature check and the client setup, and its 3 s reserve means no new job
+// starts in the last 3 s. A step already running (plus its acks) can still
+// overrun, so the kicker may occasionally answer 504 though the worker finishes
+// normally, up to the route's maxDuration (60 s). That 504 is benign when later
+// ticks show the queue draining.
 export const WORKER_BUDGET_MS = 8_000
 const MAX_JOBS = 25
 

@@ -147,8 +147,9 @@ begin
       'x-nxgp-jobs-timestamp', v_ts,
       'x-nxgp-jobs-signature', v_sig
     ),
-    -- Timeouts nest, so a normal run never looks like a failure: the worker
-    -- stops after 8 s, the kicker gives up on it after 10 s, and this waits 15 s.
+    -- Timeouts nest: the worker stops claiming after an 8 s budget, the kicker
+    -- gives up on it after 10 s, and this waits 15 s. A step already running
+    -- can overrun the budget, so an occasional kicker 504 is benign.
     timeout_milliseconds := 15000
   );
   return true;

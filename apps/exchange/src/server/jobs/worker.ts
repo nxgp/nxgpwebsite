@@ -13,6 +13,8 @@ export type WorkerOptions = {
   policy?: RetryPolicy
   /** Stop claiming new jobs after this long, and abort running steps' signal. */
   budgetMs?: number
+  /** Don't claim a job with less than this much of the budget left, so one is rarely started near the end. */
+  claimReserveMs?: number
   maxJobs?: number
   /** How long a claimed job stays hidden from other workers (the database clamps it to 30..900). */
   visibilitySeconds?: number
@@ -46,6 +48,12 @@ type Message = {
 }
 
 const MAX_ERROR_LENGTH = 500
+
+// A job aborted because the budget ran out did nothing wrong, so it comes back
+// soon rather than after the exponential backoff. It still counts as an attempt
+// (read_ct), so a job that can never finish inside the budget is dead-lettered.
+const BUDGET_RETRY_SECONDS = 5
+const DEFAULT_CLAIM_RESERVE_MS = 3_000
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -85,9 +93,10 @@ function parseMessage(row: unknown): Message | null {
 
 /**
  * One worker run: publish due events, then claim jobs one at a time and run
- * them until the queue is empty, `maxJobs` is reached or the time budget is
- * spent. Claiming one at a time means nothing is claimed and left waiting
- * behind a slow job.
+ * them until the queue is empty, `maxJobs` is reached or less than
+ * `claimReserveMs` of the time budget is left. Claiming one at a time means
+ * nothing is claimed and left waiting behind a slow job. A job cut off by the
+ * budget is retried in 5 s.
  *
  * Every job step is checkpointed, so a retried job skips what finished. If an
  * acknowledgement (checkpoint, success, failure) can't be sent, the worker logs
@@ -101,6 +110,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
     registry = JOB_HANDLERS,
     policy = DEFAULT_RETRY_POLICY,
     budgetMs = 45_000,
+    claimReserveMs = DEFAULT_CLAIM_RESERVE_MS,
     maxJobs = 25,
     visibilitySeconds = 120,
     now = Date.now,
@@ -210,6 +220,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
       if (error instanceof InvalidJobError) return fail(msg, error, true, 'invalid', 1)
       if (error instanceof PermanentJobError) return fail(msg, error, true, 'permanent', 1)
       if (shouldGiveUp(msg.attempt, policy)) return fail(msg, error, true, 'failed', 1)
+      if (budget.signal.aborted) return fail(msg, error, false, 'failed', BUDGET_RETRY_SECONDS)
       return fail(msg, error, false, 'failed', backoffSeconds(msg.attempt, policy, random))
     }
   }
@@ -234,7 +245,9 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
     const relayed = await ack('job_relay_outbox', null, () => queue.rpc('job_relay_outbox', { p_limit: 100 }))
     if (relayed.ok && typeof relayed.data === 'number') result.relayed = relayed.data
 
-    for (let ran = 0; ran < maxJobs && now() < deadline; ran++) {
+    for (let ran = 0; ran < maxJobs; ran++) {
+      const left = deadline - now()
+      if (left <= 0 || left < claimReserveMs) break
       const { data, error } = await queue.rpc('job_claim', {
         p_limit: 1,
         p_visibility_seconds: visibilitySeconds,

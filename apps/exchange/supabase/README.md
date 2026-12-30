@@ -276,14 +276,19 @@ stack and no payload; steps must not put a secret in an error message.
 How a run behaves (`src/server/jobs/worker.ts`):
 
 - It first calls `job_relay_outbox(100)`, then claims one job at a time (hidden
-  for 120 s) until the queue is empty, 25 jobs are done or the route's 8 s
-  budget has passed (`WORKER_BUDGET_MS` in `src/server/jobs/http.ts`; the
-  worker's own default, for other callers, is longer). Claiming one at a time
-  means nothing is claimed and left waiting behind a slow job. The signal a
-  step gets (`ctx.signal`) aborts when the 8 s are up, and a job with steps
-  left then fails that attempt and is retried (it counts an attempt). A step
-  that ignores the signal can run on until the route's `maxDuration` of 60 s,
-  which only covers a step that overruns.
+  for 120 s) until the queue is empty, 25 jobs are done or less than 3 s of the
+  route's 8 s budget is left (`WORKER_BUDGET_MS` in `src/server/jobs/http.ts`;
+  the worker's own default, for other callers, is longer; the 3 s is the
+  `claimReserveMs` option). Claiming one at a time means nothing is claimed
+  and left waiting behind a slow job, and the reserve means a job is rarely
+  started near the end of the budget. The signal a step gets (`ctx.signal`)
+  aborts when the 8 s are up. A job with steps left then fails that attempt
+  and is released to retry in 5 s, not after the backoff, because it did
+  nothing wrong. It still counts as an attempt (`read_ct` is the attempt
+  count), so a job that can never finish inside the budget reaches the last
+  attempt and is dead-lettered like any other. A step that ignores the signal
+  can run on until the route's `maxDuration` of 60 s, which only covers a step
+  that overruns.
 - Throughput: each 30 s tick gives the worker up to about 8 s, and a run does
   at most 25 jobs. That is ample for the short jobs here; a long job type
   needs steps that each finish well inside 8 s, or a bigger budget chosen
@@ -346,11 +351,16 @@ is the sample: a read-only, three-step digest of a new organization
   missing or unusable, 503 with an empty body (the log names the variables);
   otherwise it runs the worker and answers 200 with
   `{ relayed, succeeded, retried, dead }` and nothing else.
-- Timeouts nest, so a normal run never looks like a failure: the worker's run
-  budget (8 s, `src/server/jobs/http.ts`) < the kicker's wait for the route
-  (10 s, `TIMEOUT_MS` in `supabase/functions/jobs-kick/handler.ts`) < pg_net's
-  wait for the kicker (15 s, `timeout_milliseconds` in `jobs.kick_worker()`).
-  Change one and check the other two.
+- Timeouts nest: the worker's run budget (8 s, `src/server/jobs/http.ts`) <
+  the kicker's wait for the route (10 s, `TIMEOUT_MS` in
+  `supabase/functions/jobs-kick/handler.ts`) < pg_net's wait for the kicker
+  (15 s, `timeout_milliseconds` in `jobs.kick_worker()`). Change one and check
+  the other two. The 8 s is measured inside `runWorker`, after the cold start,
+  the signature check and the client setup, and the 3 s reserve means no new
+  job is started in the last 3 s. A step that is already running (plus its
+  acknowledgements) can still overrun, so the kicker can occasionally answer
+  504 although the worker finishes normally, up to `maxDuration` 60 s. That
+  504 is benign when later ticks show the queue draining.
 - `supabase/functions/jobs-kick/` is the Edge Function the database calls (see
   "The pg_net constraint"). It checks the database's signature, then makes one
   POST to `JOBS_WORKER_URL` with the host's bypass header and a fresh worker
@@ -448,7 +458,7 @@ about it:
   can at most trigger one more worker run.
 - The kick goes to the `jobs-kick` Edge Function. Anything the app's host needs
   for automation lives in that function's secrets, never in the database. No
-  function in `app` or `jobs` mentions it.
+  function in `public`, `app` or `jobs` mentions it.
 - The kick URL and signing key are in Vault (`jobs_kick_url`, `jobs_kick_secret`).
   Supabase also lets `service_role` read decrypted Vault secrets over SQL, which
   we can't change. `service_role` is the secret key, which is more powerful than
@@ -536,12 +546,15 @@ and `content` is `{"worker_status":200}`. Otherwise:
 
 | What you see | Meaning |
 |---|---|
-| 200, `worker_status` 401 | The worker rejected the signature: `JOBS_WORKER_SECRET` differs between the function's secrets and the Vercel Preview |
+| 200, `worker_status` 401 | The worker rejected the signature: `JOBS_WORKER_SECRET` differs between the function's secrets and the Vercel Preview, or the clocks of the Edge Function and Vercel are more than 120 s apart |
 | 200, `worker_status` 404 | The flag is off on that Preview (`EXCHANGE_ENABLED`), or `JOBS_WORKER_SECRET` is unset there |
+| 200, `worker_status` 503 | `SUPABASE_URL` or `SUPABASE_SECRET_KEY` is unset or unusable on that Preview (the Vercel function log names the variables) |
+| 200, `worker_status` 500 | The run failed: check the Vercel function logs |
 | 200, `worker_status` a Vercel-style 401 or 403 | The Protection Bypass for Automation secret is wrong, or the Preview wasn't redeployed after it was set |
 | 401 | The kicker rejected the database's signature: Vault's `jobs_kick_secret` differs from the function's `JOBS_KICK_SECRET` (or the clocks are more than 2 minutes apart) |
 | 503 | The kicker's own secrets are missing or invalid (`JOBS_KICK_SECRET`, `JOBS_WORKER_SECRET`, `JOBS_WORKER_URL`, `VERCEL_PROTECTION_BYPASS`) |
-| 504 | The worker didn't answer within the kicker's 10 s |
+| 502 | A network error reaching the worker URL: check `JOBS_WORKER_URL` and that the Preview is up |
+| 504 | The worker didn't answer within the kicker's 10 s. Benign when later ticks show the queue draining: a step that was already running can overrun the 8 s budget while the worker still finishes normally |
 | no status, `error_msg` set | pg_net couldn't reach the function: check `jobs_kick_url` in Vault and that the function is deployed |
 
 If `net._http_response` has no new row, the tick isn't kicking: check the two

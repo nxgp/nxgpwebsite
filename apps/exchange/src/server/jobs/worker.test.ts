@@ -459,11 +459,75 @@ describe('runWorker: limits', () => {
       ['after', after],
     ])
     const q = fakeQueue([row(1, JOB_A)])
-    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, budgetMs: 40, log: vi.fn(), random: noRandom })
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, budgetMs: 40, claimReserveMs: 0, log: vi.fn(), random: noRandom })
     expect(aborted).toBe(true)
     expect(after).not.toHaveBeenCalled()
     expect(result.retried).toBe(1)
     expect(q.named('job_fail')[0]!.args).toMatchObject({ p_error: 'Error: worker time budget spent', p_give_up: false })
+  })
+
+  it('retries a job cut off by the budget in 5 s, not the backoff, and still counts the attempt', async () => {
+    const h = handler([
+      ['wait', async (ctx) => {
+        await new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }))
+        return {}
+      }],
+      ['after', async () => ({})],
+    ])
+    // fast's backoff for attempt 2 is 20 s; the budget abort must ask for 5.
+    const q = fakeQueue([row(1, JOB_A, { attempt: 2 })])
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, budgetMs: 40, claimReserveMs: 0, log: vi.fn(), random: noRandom })
+    expect(result.retried).toBe(1)
+    expect(q.named('job_fail')[0]!.args).toMatchObject({ p_retry_in_seconds: 5, p_give_up: false, p_reason: 'failed' })
+  })
+
+  it('still dead-letters a job cut off by the budget on its last attempt', async () => {
+    const h = handler([
+      ['wait', async (ctx) => {
+        await new Promise<void>((resolve) => ctx.signal.addEventListener('abort', () => resolve(), { once: true }))
+        return {}
+      }],
+      ['after', async () => ({})],
+    ])
+    const q = fakeQueue([row(1, JOB_A, { attempt: fast.maxAttempts })])
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, budgetMs: 40, claimReserveMs: 0, log: vi.fn(), random: noRandom })
+    expect(result.dead).toBe(1)
+    expect(q.named('job_fail')[0]!.args).toMatchObject({ p_give_up: true, p_reason: 'failed' })
+  })
+
+  it('does not use the 5 s retry for an ordinary failure', async () => {
+    const q = fakeQueue([row(1, JOB_A)])
+    const h = handler([['boom', () => { throw new Error('nope') }]])
+    await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn(), random: noRandom })
+    expect(q.named('job_fail')[0]!.args).toMatchObject({ p_retry_in_seconds: 10 })
+  })
+
+  it('does not claim with less than the reserve of the budget left (default 3 s)', async () => {
+    const q = fakeQueue([row(1, JOB_A)], { relayed: 1 })
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(handler([['x', () => ({})]])), policy: fast, budgetMs: 2_999, now: () => 0, log: vi.fn() })
+    expect(result).toEqual({ relayed: 1, succeeded: 0, retried: 0, dead: 0 })
+    expect(q.named('job_claim')).toHaveLength(0)
+  })
+
+  it('claims when exactly the default reserve of 3 s is left', async () => {
+    const q = fakeQueue([row(1, JOB_A)])
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(handler([['x', () => ({})]])), policy: fast, budgetMs: 3_000, now: () => 0, log: vi.fn() })
+    expect(result.succeeded).toBe(1)
+  })
+
+  it('stops claiming mid-run when a job leaves less than the reserve, and honours claimReserveMs', async () => {
+    let t = 0
+    const h = handler([['slow', async () => { t += 7_500; return {} }]])
+    // 10 s budget, 7.5 s per job: 2.5 s are left after the first, under the default 3 s.
+    const q = fakeQueue([row(1, JOB_A), row(2, JOB_B)])
+    const r1 = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, budgetMs: 10_000, now: () => t, log: vi.fn() })
+    expect(r1.succeeded).toBe(1)
+    expect(q.remaining()).toBe(1)
+
+    t = 0
+    const q2 = fakeQueue([row(1, JOB_A), row(2, JOB_B)])
+    const r2 = await runWorker({ dbFor: q2.dbFor, registry: registryOf(h), policy: fast, budgetMs: 10_000, claimReserveMs: 2_000, now: () => t, log: vi.fn() })
+    expect(r2.succeeded).toBe(2)
   })
 })
 
