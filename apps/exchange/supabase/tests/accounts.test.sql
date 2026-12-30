@@ -6,7 +6,7 @@
 -- written here has the same tx_id as pg_current_xact_id().)
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(83);
+select plan(84);
 \ir _fixtures.psql
 \ir _fixtures_accounts.psql
 
@@ -445,6 +445,14 @@ set local role authenticated;
 set local request.jwt.claims to :'eve';
 select is((select name from public.complete_sign_up('developer', null)), null,
   'a null name stays null');
+reset role;
+delete from public.users where auth_user_id = '00000000-0000-4000-8000-00000000000e';
+
+insert into public.users (auth_user_id, email, name) values (null, 'eve@example.test', null);
+set local role authenticated;
+set local request.jwt.claims to :'eve';
+select is((select name from public.complete_sign_up('developer', 'Eve Linked')), 'Eve Linked',
+  'linking an unlinked row with no name stores the name given');
 reset role;
 delete from public.users where auth_user_id = '00000000-0000-4000-8000-00000000000e';
 

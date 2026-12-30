@@ -2,8 +2,10 @@ import type { AccountType, SelfServeAccountType } from '../db/types'
 
 /**
  * Pure account-type rules, shared by the service layer and the sign-in guards.
- * The database enforces them (public.complete_sign_up); these exist so callers
- * can check early and so tests can pin the same table.
+ * These exist so callers can check early and so tests can pin the same table.
+ * In the database, public.complete_sign_up checks developer and client, and
+ * app.is_staff() refuses OAuth identities for staff. The publisher rule isn't
+ * enforced yet: that comes with invitations, a later slice.
  */
 
 /** Publisher and staff come only through invitations, never from sign-up. */
@@ -15,8 +17,9 @@ export function isSelfServeAccountType(value: unknown): value is SelfServeAccoun
 
 /**
  * Sign-in methods each type allows, as Supabase Auth provider ids (Microsoft is
- * 'azure'). The database checks every identity on the Auth account against its
- * own copy of this table; keep the two in step.
+ * 'azure'). public.complete_sign_up checks every identity on the Auth account
+ * against its own copy of the developer and client rows; keep the two in step.
+ * app.is_staff() enforces the staff row. Nothing enforces the publisher row yet.
  */
 export const PROVIDERS_BY_ACCOUNT_TYPE: Readonly<Record<AccountType, readonly string[]>> = {
   developer: ['email', 'github'],

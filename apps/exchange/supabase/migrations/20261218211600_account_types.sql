@@ -27,7 +27,9 @@ create table public.user_account_types (
 );
 alter table public.user_account_types enable row level security;
 
--- Read your own rows. No write grants: only the functions below write.
+-- Read your own rows. Signed-in users get no write grants; they write only
+-- through the functions below. service_role keeps Supabase's default table
+-- access, as for users, organizations and memberships.
 grant select on public.user_account_types to authenticated;
 create policy user_account_types_select_self on public.user_account_types
   for select to authenticated

@@ -3,7 +3,7 @@
 -- organization, MFA verified (aal2), and no OAuth identity on the Auth account.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(27);
+select plan(28);
 \ir _fixtures.psql
 \ir _fixtures_accounts.psql
 
@@ -75,6 +75,12 @@ delete from public.memberships where user_id = 'usr_00000000000000000000000S01';
 set local role authenticated;
 set local request.jwt.claims to :'sam_aal2';
 select is(app.is_staff(), false, 'removing Sam''s nxgp membership switches staff off');
+reset role;
+insert into public.memberships (org_id, user_id, role) values
+  ('org_0000000000000000000000000A', 'usr_00000000000000000000000N01', 'member');
+set local role authenticated;
+set local request.jwt.claims to :'una_aal2';
+select is(app.is_staff(), false, 'Una, a member of a buyer organization only, is not staff');
 reset role;
 
 -- ---------------------------------------------------------------------------

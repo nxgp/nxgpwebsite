@@ -147,8 +147,8 @@ not a business event.
 - A signed-in user can only write as themselves, and only for an organization
   they belong to. A system actor or another user's id gets 42501.
 - `service_role` can name a system actor, or an existing user. It can't run
-  `create_organization`, `rename_organization` or `update_my_name`; those are
-  for signed-in users only.
+  `create_organization`, `rename_organization`, `update_my_name` or
+  `complete_sign_up`; those are for signed-in users only.
 - `anon` can't call it.
 - Row-change entries come only from the row trigger, so nobody can forge one
   here, `service_role` included. An action ending in `.insert`, `.update` or
@@ -205,10 +205,12 @@ functions below do.
   constraint). Publisher can be added to either; staff is exclusive. Asking
   again for the type already held writes nothing and emits nothing; a change
   emits `user.signed_up`.
-- Sign-in methods are checked against every identity on the Auth account:
-  developer = email link or GitHub; client = email link, Google or Microsoft
-  (provider id `azure`); publisher and staff = email link only. An account with
-  no identities is refused.
+- Sign-in methods: developer = email link or GitHub; client = email link,
+  Google or Microsoft (provider id `azure`); publisher and staff = email link
+  only. `complete_sign_up` checks every identity on the Auth account against the
+  requested type (developer or client) and refuses an account with no
+  identities. `app.is_staff()` refuses any OAuth identity for staff. Nothing
+  enforces the publisher rule yet; that comes with invitations, a later slice.
 - Names are stripped of leading and trailing whitespace, capped at 200
   characters, stripped again and stored as null if empty. A name is never
   rejected. The function is the one place this rule lives.

@@ -9,7 +9,9 @@ import { ServiceError, toServiceError } from './errors'
  * account isn't linked to an Exchange user yet (see completeSignUp).
  *
  * Reads the verified token claims (`getClaims`), never `getSession()`, which
- * trusts the cookie as it is. RLS limits the query to the caller's own row.
+ * trusts the cookie as it is. RLS also lets a person read people who share an
+ * organization with them, so the auth_user_id filter is what picks the caller's
+ * own row. Don't drop it.
  */
 export async function getCurrentUser(db: Db): Promise<CurrentUser | null> {
   const { data: claims, error: claimsError } = await db.auth.getClaims()
