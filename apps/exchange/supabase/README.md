@@ -288,9 +288,10 @@ How a run behaves (`src/server/jobs/worker.ts`):
   off (a step still left to start, or the abort itself thrown) fails that
   attempt and is released to retry in 5 s, not after the backoff, because it
   did nothing wrong. Any other error, however late, gets the normal backoff.
-  supabase-js returns an abort as an ordinary error object, so a step calls
+  So a step passes `ctx.signal` to each query (`.abortSignal(ctx.signal)`) and,
+  because supabase-js returns an abort as an ordinary error object, calls
   `ctx.signal.throwIfAborted()` before throwing its own error after a failed
-  query. A job cut off still counts as an attempt (`read_ct` is the attempt
+  one. A job cut off still counts as an attempt (`read_ct` is the attempt
   count), so a job that can never finish inside the budget reaches the last
   attempt and is dead-lettered like any other. A step that ignores the signal
   can run on until the route's `maxDuration` of 60 s, which only covers a step
@@ -561,7 +562,7 @@ and `content` is `{"worker_status":200}`. Otherwise:
 | 200, `worker_status` 401 | Either the worker rejected the signature (`JOBS_WORKER_SECRET` differs between the function's secrets and the Vercel Preview, or the clocks of the Edge Function and Vercel are more than 120 s apart), or Vercel's Deployment Protection refused the request (the Protection Bypass for Automation secret is wrong, or the Preview wasn't redeployed after it was set). The kicker returns only the status, so check the Preview's function logs: if the request reached the function it's the signature or the clocks, if not it's protection |
 | 200, `worker_status` 403 | Vercel refused the request before the worker: check the bypass secret, that the Preview was redeployed after it was set, and the project's firewall |
 | 200, `worker_status` 3xx | Redirects aren't followed. Usually Deployment Protection's login redirect (the bypass secret, as above) or a wrong `JOBS_WORKER_URL` |
-| 200, `worker_status` 404 | The flag is off on that Preview (`EXCHANGE_ENABLED`), or `JOBS_WORKER_SECRET` is unset there |
+| 200, `worker_status` 404 | The flag is off on that Preview (`EXCHANGE_ENABLED`), or `JOBS_WORKER_SECRET` is unset there. `JOBS_WORKER_URL` may also point at a deleted or wrong deployment, where Vercel itself answers 404 |
 | 200, `worker_status` 503 | `SUPABASE_URL` or `SUPABASE_SECRET_KEY` is unset or unusable on that Preview (the Vercel function log names the variables) |
 | 200, `worker_status` 500 | The run failed: check the Vercel function logs. A `job_claim failed` line there carries the database's error code |
 | 401 | The kicker rejected the database's signature: Vault's `jobs_kick_secret` differs from the function's `JOBS_KICK_SECRET` (or the clocks are more than 2 minutes apart) |

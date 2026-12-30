@@ -46,7 +46,7 @@ function dynamicReaches(source: string, file: string): Reach[] {
       (path.posix.dirname(file) === 'src/server/db' && /^\.\/admin(?:\.\w+)?$/.test(specifier))
     ) {
       found.push({ kind: 'admin', specifier })
-    } else if (/(?:^|\/)server\/jobs(?:\/|$)/.test(specifier) || /^\.{1,2}\/(?:[^'"]*\/)?jobs(?:\/|$)/.test(specifier)) {
+    } else if (/(?:^|\/)(?:server|api)\/jobs(?:\/|$)/.test(specifier) || /^\.{1,2}\/(?:[^'"]*\/)?jobs(?:\/|$)/.test(specifier)) {
       found.push({ kind: 'jobs', specifier })
     }
   }
@@ -84,6 +84,9 @@ describe('the secret-key and jobs boundary, beyond lint', () => {
     expect(dynamicReaches("require('../../server/jobs/worker')", f)[0]?.kind).toBe('jobs')
     expect(dynamicReaches("import('./jobs/worker')", f)[0]?.kind).toBe('jobs')
     expect(dynamicReaches("import('../jobs')", f)[0]?.kind).toBe('jobs')
+    expect(dynamicReaches("import('@/app/api/jobs/worker/route')", f)[0]?.kind).toBe('jobs')
+    expect(dynamicReaches("require('../../app/api/jobs/worker/route')", f)[0]?.kind).toBe('jobs')
+    expect(dynamicReaches("import('./api/jobs/worker/route')", 'src/app/x.ts')[0]?.kind).toBe('jobs')
     expect(dynamicReaches("import('@/server/db/' + 'admin')", f)[0]?.kind).toBe('unknown')
     expect(dynamicReaches('import(name)', f)[0]?.kind).toBe('unknown')
     expect(dynamicReaches('import(`@/server/${name}`)', f)[0]?.kind).toBe('unknown')
@@ -92,6 +95,8 @@ describe('the secret-key and jobs boundary, beyond lint', () => {
     expect(dynamicReaches("import('@/lib/flags')", f)).toEqual([])
     expect(dynamicReaches("import('@/server/db/server')", f)).toEqual([])
     expect(dynamicReaches("import('@/server/jobsy')", f)).toEqual([])
+    expect(dynamicReaches("import('@/app/api/jobsy/route')", f)).toEqual([])
+    expect(dynamicReaches("import('@/app/api/health/route')", f)).toEqual([])
     expect(dynamicReaches("import { a } from '@/lib/x'", f)).toEqual([])
     expect(dynamicReaches('const reimport = 1', f)).toEqual([])
   })

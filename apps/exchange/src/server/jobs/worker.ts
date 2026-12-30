@@ -79,8 +79,10 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 function describeError(error: unknown): string {
   const name = error instanceof Error ? error.name : 'Error'
   const message = error instanceof Error ? error.message : 'a non-error value was thrown'
-  // Postgres text refuses NUL, which would leave the job unacknowledged.
-  return `${name}: ${message}`.replaceAll('\u0000', '').slice(0, MAX_ERROR_LENGTH)
+  // Postgres refuses NUL and half a surrogate pair (which the cut can leave), and
+  // either would leave the job unacknowledged. With the u flag, \p{Surrogate}
+  // matches only an unpaired half.
+  return `${name}: ${message}`.replaceAll('\u0000', '').slice(0, MAX_ERROR_LENGTH).replace(/\p{Surrogate}/gu, '\uFFFD')
 }
 
 /** The claimed row as a Message, or null if it is not shaped like one the database produces. */

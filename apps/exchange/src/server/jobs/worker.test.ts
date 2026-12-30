@@ -312,6 +312,16 @@ describe('runWorker: failures', () => {
     expect(sent).toHaveLength(500)
   })
 
+  it('leaves no half of a surrogate pair when the cut falls inside an emoji', async () => {
+    // 'Error: ' is 7 characters, so the emoji takes positions 499 and 500.
+    const h = handler([['boom', async () => { throw new Error('e'.repeat(492) + '\u{1F600}tail') }]])
+    const q = fakeQueue([row(1, JOB_A)])
+    await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
+    const sent = q.named('job_fail')[0]!.args.p_error as string
+    expect(sent).toBe('Error: ' + 'e'.repeat(492) + '\uFFFD')
+    expect(sent).toHaveLength(500)
+  })
+
   it('describes a thrown non-error without echoing it', async () => {
     const h = handler([['boom', async () => { throw 'a secret string' }]])
     const q = fakeQueue([row(1, JOB_A)])

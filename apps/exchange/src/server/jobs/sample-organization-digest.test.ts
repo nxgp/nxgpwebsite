@@ -8,9 +8,10 @@ const ORG = 'org_01JF6Y8X2K9Q4M7V3T5R1N0P8W'
 
 type Result = { data?: unknown; count?: number | null; error?: { code?: string } | null }
 
-/** A fake for the two queries the sample makes. Records the table and the filter. */
+/** A fake for the two queries the sample makes. Records the table, the filter and the abort signal. */
 function fakeDb(results: { organizations?: Result; memberships?: Result }) {
   const calls: Array<{ table: string; columns: string; options: unknown; filter: [string, unknown] | null }> = []
+  const signals: AbortSignal[] = []
   const from = vi.fn((table: 'organizations' | 'memberships') => {
     const call = { table, columns: '', options: undefined as unknown, filter: null as [string, unknown] | null }
     calls.push(call)
@@ -25,12 +26,16 @@ function fakeDb(results: { organizations?: Result; memberships?: Result }) {
         call.filter = [column, value]
         return chain
       },
+      abortSignal: (signal: AbortSignal) => {
+        signals.push(signal)
+        return chain
+      },
       maybeSingle: async () => ({ data: result.data ?? null, error: result.error ?? null }),
       then: (resolve: (v: unknown) => unknown) => resolve({ count: result.count ?? null, error: result.error ?? null }),
     }
     return chain
   })
-  return { db: { from } as unknown as Db, calls }
+  return { db: { from } as unknown as Db, calls, signals }
 }
 
 const event = (subject_id: string): JobEvent => ({
@@ -129,6 +134,21 @@ describe('sample.organization_digest', () => {
     const err = await step('count_members').run(ctxFor(fakeDb({ memberships: { error: { code: 'XX000' } } }).db)).catch((e: unknown) => e)
     expect(err).not.toBeInstanceOf(PermanentJobError)
     expect((err as Error).message).toBe('could not count memberships (XX000)')
+  })
+
+  it.each([
+    ['load_organization', 'organizations'],
+    ['count_members', 'memberships'],
+  ])('%s gives its query the signal, and a query cut off by it rejects with the AbortError', async (name, table) => {
+    const controller = new AbortController()
+    controller.abort()
+    // supabase-js answers an aborted query with an ordinary error object.
+    const { db, signals } = fakeDb({ [table]: { error: { code: '' } } })
+    const err = await step(name).run(ctxFor(db, { signal: controller.signal })).catch((e: unknown) => e)
+    expect(err).toBe(controller.signal.reason)
+    expect((err as Error).name).toBe('AbortError')
+    expect(signals).toHaveLength(1)
+    expect(signals[0]).toBe(controller.signal)
   })
 
   it('record_digest returns name, kind and members from the earlier checkpoints, and touches no table', async () => {
