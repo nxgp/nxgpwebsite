@@ -73,6 +73,26 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"user_account_types": {
+                  Row: {
+                    "account_type": Database["public"]['Enums']["account_type"],"created_at": string,"id": string,"source": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_type": Database["public"]['Enums']["account_type"],"created_at"?: string,"id"?: string,"source": string,"user_id": string
+                  }
+                  Update: {
+                    "account_type"?: Database["public"]['Enums']["account_type"],"created_at"?: string,"id"?: string,"source"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "user_account_types_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"users": {
                   Row: {
                     "auth_user_id": string | null,"created_at": string,"email": string,"id": string,"name": string | null,"updated_at": string
@@ -93,7 +113,22 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "create_organization":
+            "complete_sign_up":
+{ Args: { "p_account_type": Database["public"]['Enums']["account_type"],"p_name"?: string }; Returns: {
+              "auth_user_id": string | null,
+"created_at": string,
+"email": string,
+"id": string,
+"name": string | null,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "users"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"create_organization":
 { Args: { "p_kind"?: Database["public"]['Enums']["org_kind"],"p_name": string }; Returns: {
               "created_at": string,
 "id": string,
@@ -141,7 +176,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "event_status": "pending"|"processing"|"published"|"dead","membership_role": "owner"|"approver"|"member"|"finance","org_kind": "buyer"|"publisher"|"studio"|"nxgp"
+            "account_type": "developer"|"client"|"publisher"|"staff","event_status": "pending"|"processing"|"published"|"dead","membership_role": "owner"|"approver"|"member"|"finance","org_kind": "buyer"|"publisher"|"studio"|"nxgp"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -257,7 +292,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "event_status": ["pending", "processing", "published", "dead"],"membership_role": ["owner", "approver", "member", "finance"],"org_kind": ["buyer", "publisher", "studio", "nxgp"]
+            "account_type": ["developer", "client", "publisher", "staff"],"event_status": ["pending", "processing", "published", "dead"],"membership_role": ["owner", "approver", "member", "finance"],"org_kind": ["buyer", "publisher", "studio", "nxgp"]
           }
         }
 } as const
