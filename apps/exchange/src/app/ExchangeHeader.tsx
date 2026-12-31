@@ -1,14 +1,14 @@
 import { Button } from '@nxgp/ui/basic/Button'
-import { AppTopHeader } from '@nxgp/ui/shells/AppTopHeader'
 import { HOME_HREF, header } from '../home/content'
 import { Logo } from '../home/Logo'
+import { CurrentPageHeader } from './CurrentPageHeader'
 
 // The public header. The entry points live in this app, not on the marketing site, so the
 // `exchange` flag that 404s the app covers them too.
 export function ExchangeHeader() {
   const { apply, signIn, postBrief } = header
   return (
-    <AppTopHeader
+    <CurrentPageHeader
       // Extra side padding on wide screens keeps the bar on the page's 1280px container.
       className="px-[max(0px,calc((100%_-_1280px)/2))]"
       brand={

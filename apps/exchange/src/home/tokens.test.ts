@@ -2,19 +2,22 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// Colors and text sizes come from the tokens, in the home sections, header and footer.
+// Colors and text sizes come from the tokens, in the public page sections, header and footer.
 const src = join(import.meta.dirname, '..')
 const files = [
-  ...readdirSync(join(src, 'home'))
-    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
-    .map((f) => join(src, 'home', f)),
+  ...['home', 'vetting'].flatMap((dir) =>
+    readdirSync(join(src, dir))
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+      .map((f) => join(src, dir, f)),
+  ),
+  join(src, 'app', 'CurrentPageHeader.tsx'),
   join(src, 'app', 'ExchangeHeader.tsx'),
   join(src, 'app', 'ExchangeFooter.tsx'),
 ]
 
-describe('home page sources', () => {
+describe('public page sources', () => {
   it('scans the component files', () => {
-    expect(files.length).toBeGreaterThanOrEqual(9)
+    expect(files.length).toBeGreaterThanOrEqual(15)
   })
 
   it.each([

@@ -11,6 +11,7 @@
  *               in the body. Each app shell preview (/exchange/shells/*) answers
  *               200 with its skip link, main region, nav and Ask Scout, without
  *               the public entry points; an unknown shell page answers 404.
+ *               /exchange/trust answers 200 with its heading and social tags, marked as current.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -32,6 +33,7 @@ const OFF_PATHS = [
   ['GET', '/exchange?x=1'],
   ['GET', '/exchange/talent'],
   ['GET', '/exchange/talent/abc/edit'],
+  ['GET', '/exchange/trust'],
   ['GET', '/exchange/sign-in'],
   ['GET', '/exchange/shells/client'],
   ['GET', '/exchange/shells/developer/opportunities'],
@@ -154,6 +156,40 @@ await withServer('true', async (base) => {
   for (const href of ['/exchange/discuss-a-project', '/exchange/privacy']) {
     check(!body.includes(`href="${href}`), `flag on: GET /exchange links to ${href}`)
   }
+
+  // How vetting works (NXGP-39). The home page links to it but must not mark it as current.
+  check(!body.includes('aria-current="page"'), 'flag on: GET /exchange marks a link as the current page')
+  check(body.includes('href="/exchange/trust"'), 'flag on: GET /exchange has no link to /exchange/trust')
+
+  const trust = await fetch(base + '/exchange/trust', { redirect: 'manual' })
+  check(trust.status === 200, `flag on: GET /exchange/trust returned ${trust.status}, want 200`)
+  const trustBody = await trust.text()
+  const trustH1 = trustBody.match(/<h1\b[^>]*>(.*?)<\/h1>/)?.[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ')
+  check(
+    trustH1 === 'Six stages to certification. A person makes the final decision.',
+    `flag on: GET /exchange/trust h1 is "${trustH1}"`,
+  )
+  check(
+    trust.headers.get('x-robots-tag') === 'noindex, nofollow',
+    'flag on: GET /exchange/trust is missing X-Robots-Tag',
+  )
+  for (const [key, value] of [
+    ['property="og:url"', 'https://nxgp.io/exchange/trust'],
+    ['property="og:title"', 'How vetting works | Nx Exchange'],
+    ['property="og:image"', 'https://nxgp.io/og.png'],
+    ['name="robots"', 'noindex, nofollow'],
+  ]) {
+    check(
+      trustBody.includes(`<meta ${key} content="${value}"`),
+      `flag on: GET /exchange/trust meta ${key} is not "${value}"`,
+    )
+  }
+  const current = /<a href="\/exchange\/trust" aria-current="page"[^>]*>How vetting works<\/a>/
+  check(current.test(trustBody), 'flag on: GET /exchange/trust does not mark its header link as current')
+  check(
+    /<footer\b.*href="\/exchange\/trust"[^>]*>How vetting works<\/a>.*<\/footer>/s.test(trustBody),
+    'flag on: GET /exchange/trust has no footer link to itself',
+  )
 
   for (const { path: p, nav } of SHELLS) {
     const shell = await fetch(base + p, { redirect: 'manual' })

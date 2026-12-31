@@ -22,6 +22,11 @@ describe('PublicLayout', () => {
     expect(html).toMatch(/<nav aria-label="Exchange"[^>]*><a href="\/exchange\/talent"[^>]*>Talent<\/a>/)
   })
 
+  it('has How vetting works after Talent, not marked as current here', () => {
+    expect(html).toMatch(/>Talent<\/a><a href="\/exchange\/trust"[^>]*>How vetting works<\/a><\/nav>/)
+    expect(html).not.toContain('aria-current')
+  })
+
   it.each(['header', 'footer'])('puts the logo in the named home link of the %s', (tag) => {
     const slice = html.slice(html.indexOf(`<${tag}`), html.indexOf(`</${tag}>`))
     expect(slice).toMatch(
@@ -29,12 +34,13 @@ describe('PublicLayout', () => {
     )
   })
 
-  it('has a footer with Talent, nxgp.io and Privacy, and none of the entry points', () => {
+  it('has a footer with Talent, How vetting works, nxgp.io and Privacy, and none of the entry points', () => {
     const foot = html.slice(html.indexOf('<footer'))
     const links = [...foot.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])
     expect(links).toEqual([
       '/exchange',
       '/exchange/talent',
+      '/exchange/trust',
       'https://nxgp.io/',
       'https://nxgp.io/privacy',
     ])
