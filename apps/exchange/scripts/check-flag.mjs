@@ -10,7 +10,10 @@
  *               The jobs worker route too, even with JOBS_WORKER_SECRET set and
  *               a correctly signed request, so the flag guard alone blocks it.
  *   flag on:    /exchange answers 200 with the page and the three entry points
- *               in the body. The jobs worker route (POST only) answers an
+ *               in the body. Each app shell preview (/exchange/shells/*) answers
+ *               200 with its skip link, main region, nav and Ask Scout, without
+ *               the public entry points; an unknown shell page answers 404.
+ *               The jobs worker route (POST only) answers an
  *               unsigned POST with 401 and an empty body, and GET with 405. A
  *               correctly signed POST gets 503, not 401: the signature passed
  *               and only the blank Supabase variables stopped it. That ties
@@ -38,6 +41,9 @@ const OFF_PATHS = [
   ['GET', '/exchange/talent'],
   ['GET', '/exchange/talent/abc/edit'],
   ['GET', '/exchange/sign-in'],
+  ['GET', '/exchange/shells/client'],
+  ['GET', '/exchange/shells/developer/opportunities'],
+  ['GET', '/exchange/shells/ops?state=error'],
   ['GET', '/exchange/api/health'],
   ['POST', '/exchange/api/briefs'],
   ['POST', '/exchange/api/jobs/worker'],
@@ -49,6 +55,16 @@ if (!chunk) {
   process.exit(2)
 }
 OFF_PATHS.push(['GET', `/exchange/_next/static/chunks/${chunk}`])
+
+// The temporary app shell previews (NXGP-20): remove with src/app/shells/ before launch.
+const SHELLS = [
+  { path: '/exchange/shells/client', nav: 'Exchange' },
+  { path: '/exchange/shells/client/new-brief?state=loading', nav: 'Exchange' },
+  { path: '/exchange/shells/developer', nav: 'Developer app' },
+  { path: '/exchange/shells/developer/earnings?state=error', nav: 'Developer app' },
+  { path: '/exchange/shells/ops', nav: 'Nx Ops' },
+  { path: '/exchange/shells/ops/placements', nav: 'Nx Ops' },
+]
 
 const freePort = () =>
   new Promise((resolve, reject) => {
@@ -169,6 +185,26 @@ await withServer('true', async (base) => {
   })
   check(signed.status === 503, `flag on: signed POST /exchange/api/jobs/worker returned ${signed.status}, want 503`)
   check((await signed.text()) === '', 'flag on: signed POST /exchange/api/jobs/worker has a body, want empty')
+
+  for (const { path: p, nav } of SHELLS) {
+    const shell = await fetch(base + p, { redirect: 'manual' })
+    const html = await shell.text()
+    check(shell.status === 200, `flag on: GET ${p} returned ${shell.status}, want 200`)
+    check(html.includes('>Skip to content</a>'), `flag on: GET ${p} has no skip link`)
+    check(html.includes('<main id="content" tabindex="-1"'), `flag on: GET ${p} has no main#content`)
+    check(html.includes(`aria-label="${nav}"`), `flag on: GET ${p} has no "${nav}" nav`)
+    check(html.includes('Ask Scout'), `flag on: GET ${p} has no Ask Scout launcher`)
+    check(!html.includes('>Apply as a developer</a>'), `flag on: GET ${p} shows the public entry points`)
+    check(
+      shell.headers.get('x-robots-tag') === 'noindex, nofollow',
+      `flag on: GET ${p} is missing X-Robots-Tag`,
+    )
+  }
+  for (const p of ['/exchange/shells/developer/not-a-page', '/exchange/shells/ops/new-brief', '/exchange/shells/nope']) {
+    const missing = await fetch(base + p, { redirect: 'manual' })
+    await missing.text()
+    check(missing.status === 404, `flag on: GET ${p} returned ${missing.status}, want 404`)
+  }
 }, {
   JOBS_WORKER_SECRET: FAKE_WORKER_SECRET,
   // Blank, not unset: `next start` would fill unset ones from a local .env.local.
@@ -181,5 +217,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths and a signed worker request; flag on serves /exchange with the entry points, refuses unsigned jobs worker calls and, for a correctly signed one, gets past the signature to 503`,
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths and a signed worker request; flag on serves /exchange with the entry points and ${SHELLS.length} shell pages, refuses unsigned jobs worker calls and, for a correctly signed one, gets past the signature to 503`,
 )
