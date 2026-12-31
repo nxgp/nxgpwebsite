@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef } from 'react'
-import type { MouseEvent, ReactNode } from 'react'
+import type { MouseEvent, ReactNode, RefObject } from 'react'
 import { cn } from '../../lib/cn'
 import { ScoutUnavailable } from '../../states/ScoutUnavailable/ScoutUnavailable'
 
@@ -16,6 +16,12 @@ export type ScoutDialogProps = {
   context?: string
   /** The body. Defaults to the "Scout is unavailable" state, until Scout itself is built. */
   children?: ReactNode
+  /**
+   * The element to focus when the dialog closes, usually the launcher. Without it, focus goes
+   * back to whatever had focus when the dialog opened. Safari does not focus a button when it is
+   * clicked, so after a click that is the page body; pass the launcher to cover Safari.
+   */
+  returnFocusRef?: RefObject<HTMLElement | null>
   className?: string
 }
 
@@ -49,7 +55,7 @@ const dialogClasses =
  *
  * `open` and `onClose` are the single source of truth. Esc and the browser closing the dialog
  * both call `onClose` and leave the closing to the parent. Focus goes to the Close button on
- * open and back to the opener on close.
+ * open and, on close, to `returnFocusRef` if given, otherwise back to the element that had focus.
  */
 export function ScoutDialog({
   open,
@@ -57,18 +63,22 @@ export function ScoutDialog({
   id,
   context,
   children,
+  returnFocusRef,
   className,
 }: ScoutDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const opener = useRef<HTMLElement | null>(null)
+  // Whether this dialog has been opened and not yet closed, so focus is only moved on a real
+  // close, never on mount (when `open` starts false).
+  const wasOpened = useRef(false)
   const pressedOnBackdrop = useRef(false)
-  const latest = useRef({ open, onClose })
+  const latest = useRef({ open, onClose, returnFocusRef })
   const titleId = useId()
 
   // Declared before the sync effect, so handlers fired while it runs see the new props.
   useEffect(() => {
-    latest.current = { open, onClose }
+    latest.current = { open, onClose, returnFocusRef }
   })
 
   useEffect(() => {
@@ -79,10 +89,14 @@ export function ScoutDialog({
         opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
         dialog.showModal()
       }
+      wasOpened.current = true
       closeRef.current?.focus()
     } else {
       if (dialog.open) dialog.close()
-      const back = opener.current
+      if (!wasOpened.current) return
+      wasOpened.current = false
+      const preferred = latest.current.returnFocusRef?.current
+      const back = preferred && preferred.isConnected ? preferred : opener.current
       opener.current = null
       if (back && back.isConnected) back.focus()
     }

@@ -45,28 +45,36 @@ function simulateBelowLg() {
   return () => style.remove()
 }
 
-/** A controllable `window.matchMedia`: `set` fires the `change` listeners. `restore` puts back what was there (jsdom has none). */
+/**
+ * A controllable `window.matchMedia`: `set` fires the `change` listeners, `queries` records every
+ * query asked for. `restore` puts back what was there (jsdom has none).
+ */
 function stubMatchMedia(initial: boolean) {
   const original = Object.getOwnPropertyDescriptor(window, 'matchMedia')
   let matches = initial
   const listeners = new Set<(event: { matches: boolean }) => void>()
+  const queries: string[] = []
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     writable: true,
-    value: (query: string) => ({
-      media: query,
-      get matches() {
-        return matches
-      },
-      addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
-        if (type === 'change') listeners.add(listener)
-      },
-      removeEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
-        if (type === 'change') listeners.delete(listener)
-      },
-    }),
+    value: (query: string) => {
+      queries.push(query)
+      return {
+        media: query,
+        get matches() {
+          return matches
+        },
+        addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
+          if (type === 'change') listeners.add(listener)
+        },
+        removeEventListener: (type: string, listener: (event: { matches: boolean }) => void) => {
+          if (type === 'change') listeners.delete(listener)
+        },
+      }
+    },
   })
   return {
+    queries,
     set(next: boolean) {
       matches = next
       act(() => listeners.forEach((listener) => listener({ matches: next })))
@@ -252,6 +260,12 @@ describe('AppTopHeader', () => {
     const { container } = render(<AppTopHeader brand="x" navLabel=" " navItems={navItems} />)
     expect(container).toBeEmptyDOMElement()
     expect(error).toHaveBeenCalledWith(expect.stringContaining('navLabel is required'))
+  })
+
+  it("asks for exactly Tailwind's lg breakpoint, in rem", () => {
+    media = stubMatchMedia(false)
+    render(<Header />)
+    expect(media.queries).toEqual(['(min-width: 64rem)'])
   })
 
   it('closes the Menu panel when the viewport crosses lg and back', async () => {

@@ -1,4 +1,4 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from 'react'
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import { cn } from '../../lib/cn'
 
 export type ScoutLauncherVariant = 'light' | 'dark'
@@ -19,6 +19,8 @@ type ScoutLauncherOwnProps = {
 type ScoutLauncherAsButtonProps = ScoutLauncherOwnProps &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, keyof ScoutLauncherOwnProps | 'aria-haspopup' | 'disabled'> & {
     href?: undefined
+    /** The button, so the owner of the dialog can return focus to it (see `AskScout`). */
+    ref?: Ref<HTMLButtonElement>
   }
 
 type ScoutLauncherAsLinkProps = ScoutLauncherOwnProps &
