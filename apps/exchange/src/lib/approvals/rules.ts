@@ -22,6 +22,10 @@
  *   `markPaid`), which both sides then see (`viewItem`);
  * - the running totals for an engagement (`engagementTotals`).
  *
+ * Disputes (NXGP-56) set an item `disputed`: from then on it gets no warning, is not
+ * auto-approved and is not billed here; its ruling goes to finance from the dispute. A client
+ * who flags an engagement as not a fit under Nx Assurance stops its auto-approvals.
+ *
  * Nothing here takes, holds or moves money. The amount of an item is fixed when it is
  * submitted, so what the client approves is what is billed, even if the engagement's rate
  * changes later.
@@ -43,8 +47,11 @@
 import { isId, type OrganizationId, type UserId } from '../../server/ids'
 import { MAX_HOURS_PER_WEEK, type EngagementStatus } from '../engagements/rules'
 
-/** A timesheet is made when it is submitted: a draft is not kept here. */
-export const TIMESHEET_STATUSES = ['submitted', 'queried', 'approved'] as const
+/**
+ * A timesheet is made when it is submitted: a draft is not kept here. `disputed` belongs to
+ * disputes (NXGP-56): it may follow a submission, a query or an approval.
+ */
+export const TIMESHEET_STATUSES = ['submitted', 'queried', 'approved', 'disputed'] as const
 export type TimesheetStatus = (typeof TIMESHEET_STATUSES)[number]
 
 /**
@@ -270,6 +277,11 @@ export type ApprovalEngagement = {
   startDate: string
   /** YYYY-MM-DD, or null when it has no planned end. */
   plannedEndDate: string | null
+  /**
+   * When the client flagged it as not a fit under Nx Assurance (NXGP-56), or null. From then
+   * on nothing on it is auto-approved: work not approved by then is not billed.
+   */
+  notAFitAt: string | null
 }
 
 /** Who and when. A reason is what the client wrote when sending an item back. */
@@ -443,8 +455,14 @@ export function readTimesheet(value: unknown): Timesheet | null {
   if (!isWhole(rateCents, 1, MAX_CENTS) || !isWhole(amountCents, 1, MAX_CENTS)) return null
   if (typeof currency !== 'string' || !CURRENCY.test(currency)) return null
   if (amountCents !== hourlyAmount(hours, rateCents)) return null
-  if (!holdsTogether(common, status, ['submitted', 'queried', 'approved'])) return null
-  if ((status === 'queried') !== (common.response !== null)) return null
+  if (status === 'disputed') {
+    // As for a milestone: a dispute is about something submitted, before or after an approval.
+    const asIf = common.approval === null ? 'submitted' : 'approved'
+    if (!holdsTogether(common, asIf, ['submitted', 'queried', 'approved'])) return null
+  } else {
+    if (!holdsTogether(common, status, ['submitted', 'queried', 'approved'])) return null
+    if ((status === 'queried') !== (common.response !== null)) return null
+  }
   return {
     ...common,
     kind: 'timesheet',
@@ -547,6 +565,9 @@ export function readEngagement(value: unknown): ApprovalEngagement | null {
   if (plannedEndDate !== null && (!isDate(plannedEndDate) || plannedEndDate < startDate)) {
     return null
   }
+  // Left out is not the same as null: a row read without it might hide a claim.
+  const { notAFitAt } = value
+  if (notAFitAt !== null && readTime(notAFitAt) === null) return null
   return {
     id: value.id,
     clientOrgId: value.clientOrgId,
@@ -558,6 +579,7 @@ export function readEngagement(value: unknown): ApprovalEngagement | null {
     hoursPerWeek,
     startDate,
     plannedEndDate: plannedEndDate as string | null,
+    notAFitAt: notAFitAt as string | null,
   }
 }
 
@@ -749,6 +771,9 @@ function needsPerson(item: ApprovalItem, engagement: ApprovalEngagement): string
   if (item.kind === 'timesheet' && item.hours > engagement.hoursPerWeek) {
     return 'The hours are more than were agreed, so the client has to decide.'
   }
+  if (engagement.notAFitAt !== null) {
+    return 'The client flagged this engagement as not a fit, so work not approved is not billed.'
+  }
   return null
 }
 
@@ -831,7 +856,9 @@ export function submitTimesheet(
       'weekStart',
       found.status === 'approved'
         ? 'This week was approved, so it can no longer change.'
-        : 'This week was submitted already and is waiting for the client.',
+        : found.status === 'disputed'
+          ? 'This week is disputed, so it can no longer change.'
+          : 'This week was submitted already and is waiting for the client.',
     )
   }
   const amount = hourlyAmount(hours as number, e.rateCents)
@@ -1393,7 +1420,7 @@ function mark<T extends ApprovalItem>(
   if (!staff.ok) return { ok: false, problems: [staff.problem] }
   const read = readItem(item)
   if (read === null) return fail('item', 'The item could not be read.')
-  if (read.approval === null || (read.kind === 'milestone' && read.status === 'disputed')) {
+  if (read.approval === null || read.status === 'disputed') {
     return fail('item', 'Only an approved item can be marked.')
   }
   if (read[field] !== null) {
@@ -1458,13 +1485,13 @@ export type ItemState = (typeof ITEM_STATES)[number]
  * item is not billed until the dispute is settled, which is outside this module.
  */
 const billable = (item: ApprovalItem): boolean =>
-  item.approval !== null && !(item.kind === 'milestone' && item.status === 'disputed')
+  item.approval !== null && item.status !== 'disputed'
 
 /** What an item's state is called, which both sides see. Null when the item does not read. */
 export function itemState(item: unknown): ItemState | null {
   const read = readItem(item)
   if (read === null) return null
-  if (read.kind === 'milestone' && read.status === 'disputed') return 'disputed'
+  if (read.status === 'disputed') return 'disputed'
   if (read.approval !== null) {
     if (read.invoice !== null && read.payout !== null) return 'invoiced_and_paid'
     if (read.payout !== null) return 'paid'
