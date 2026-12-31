@@ -4,6 +4,7 @@
 // full, and links that leave it are absolute https URLs so they never gain the base path.
 export const HOME_HREF = '/exchange'
 export const TALENT_HREF = '/exchange/talent'
+export const TRUST_HREF = '/exchange/trust'
 export const SITE_URL = 'https://nxgp.io/'
 export const DISCUSS_URL = 'https://nxgp.io/discuss-a-project'
 export const PRIVACY_URL = 'https://nxgp.io/privacy'
@@ -26,7 +27,11 @@ export const header = {
   brandName: 'Nx Growth Partners Exchange, Nx Exchange home',
   product: 'Exchange',
   navLabel: 'Exchange',
-  nav: [{ label: 'Talent', href: TALENT_HREF }],
+  // `path` is what usePathname returns for the page: it leaves out the base path.
+  nav: [
+    { label: 'Talent', href: TALENT_HREF },
+    { label: 'How vetting works', href: TRUST_HREF, path: '/trust' },
+  ],
   // Each points at the home page until its story adds the real page.
   apply: { label: 'Apply as a developer', href: HOME_HREF },
   signIn: { label: 'Sign in', href: HOME_HREF },
@@ -38,6 +43,7 @@ export const footer = {
   navLabel: 'Footer',
   links: [
     { label: 'Talent', href: TALENT_HREF },
+    { label: 'How vetting works', href: TRUST_HREF },
     { label: 'nxgp.io', href: SITE_URL },
     { label: 'Privacy', href: PRIVACY_URL },
   ],
@@ -100,7 +106,7 @@ export const ways = {
 
 export const vetting = {
   label: 'Vetting',
-  title: 'Five steps before anyone is listed',
+  title: 'After the application, five steps before anyone is listed',
   steps: [
     { title: 'ID and liveness', body: 'Document, selfie and sanctions check before any test.' },
     { title: 'AI-assisted screen', body: 'Coding agents are allowed and logged. We score how they use them.' },
@@ -108,6 +114,7 @@ export const vetting = {
     { title: 'Live defense', body: 'Explain their own code to an NXGP engineer on camera.' },
     { title: 'Certified', body: 'A person at NXGP makes the final decision. Listed with a Skill Passport.' },
   ],
+  link: { label: 'See all six stages, including the application', href: TRUST_HREF },
 }
 
 export const trust = {

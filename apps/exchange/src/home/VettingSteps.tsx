@@ -23,6 +23,15 @@ export function VettingSteps() {
           </li>
         ))}
       </ol>
+      <p className="mt-4 mb-0">
+        <a
+          href={vetting.link.href}
+          className="focus-ring inline-block min-h-touch py-3 text-app-body font-medium text-accent hover:underline"
+        >
+          {vetting.link.label}
+          <span aria-hidden="true">&nbsp;→</span>
+        </a>
+      </p>
     </section>
   )
 }

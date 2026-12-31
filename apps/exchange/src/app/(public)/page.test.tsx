@@ -39,7 +39,7 @@ describe('Exchange home page', () => {
     expect(headings.filter((h) => h.level === 2).map((h) => h.text)).toEqual([
       'Example shortlist',
       'Hire developers, buy software, or let NXGP run it.',
-      'Five steps before anyone is listed',
+      'After the application, five steps before anyone is listed',
       'Evidence behind every developer.',
     ])
     expect(headings[0].level).toBe(1)
@@ -72,6 +72,11 @@ describe('Exchange home page', () => {
     }
     for (const name of ['Maya R.', 'Tomás V.', 'Ade O.']) expect(t).toContain(name)
     expect(page.match(/<ol\b.*?<\/ol>/)?.[0].match(/<li\b/g)).toHaveLength(5)
+  })
+
+  it('links from the five steps to the page with all six stages', () => {
+    const section = page.match(/<section aria-labelledby="vetting-title".*?<\/section>/)?.[0] ?? ''
+    expect(section).toMatch(/<\/ol>.*<a href="\/exchange\/trust"[^>]*>See all six stages, including the application/)
   })
 
   it('shows exactly the invented shortlist, with no rate or time', () => {
@@ -108,6 +113,7 @@ describe('Exchange home page', () => {
       '#content',
       '/exchange',
       '/exchange/talent',
+      '/exchange/trust',
       ...examples.map((q) => `/exchange/talent?q=${encodeURIComponent(q)}`),
       'https://nxgp.io/',
       'https://nxgp.io/discuss-a-project',
