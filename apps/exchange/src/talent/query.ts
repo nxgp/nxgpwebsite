@@ -97,6 +97,31 @@ export function talentPath(query: TalentQuery): string {
   return search ? `/talent?${search}` : '/talent'
 }
 
+/**
+ * A profile's URL, with the basePath, for a plain link. It carries the time zone, for the overlap
+ * line, and never the search or the filters: a profile link gets passed around, and a search can
+ * hold a budget or project details.
+ */
+export function profilePath(handle: string, tz: TalentQuery['tz']): string {
+  const path = `/exchange/talent/${encodeURIComponent(handle)}`
+  return tz === EMPTY_QUERY.tz ? path : `${path}?${new URLSearchParams({ tz })}`
+}
+
+/** The list's URL in the browser, from its router path. */
+export const listUrl = (path: string): string => `/exchange${path}`
+
+/**
+ * A stored "Back to talent" value, or `null` unless it is a path to /exchange/talent. The query is
+ * read and written again, so only the list's own params get through.
+ */
+export function backPath(stored: unknown): string | null {
+  // Only what URLSearchParams writes: no other path, host, fragment, backslash or control character.
+  if (typeof stored !== 'string' || !/^\/exchange\/talent(\?[\w%+&=*.-]*)?$/.test(stored)) return null
+  const search = new URLSearchParams(stored.slice('/exchange/talent'.length))
+  const params = Object.fromEntries([...search.keys()].map((key) => [key, search.getAll(key)]))
+  return listUrl(talentPath(parseQuery(params)))
+}
+
 /** Under a rate that can't be read. `applied` is the value still filtering, if any. */
 export function rateFormatMessage(applied: number | null): string {
   const message = 'Use whole dollars, such as 80.'

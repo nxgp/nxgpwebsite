@@ -1,6 +1,7 @@
 import { Avatar } from '@nxgp/ui/basic/Avatar'
 import { Chip } from '@nxgp/ui/basic/Chip'
 import { TierBadge } from '@nxgp/ui/basic/TierBadge'
+import { profilePath } from './query'
 import {
   BADGES,
   SKILLS,
@@ -38,7 +39,7 @@ export function overlapText(minutes: number, zone: TimeZoneId): string {
   return `${Math.floor(minutes / 30) / 2} h overlap with ${label}`
 }
 
-/** One developer in the list. No links or actions: profiles and intros come with later stories. */
+/** One developer in the list. The name links to the profile; intros come with later stories. */
 export function TalentCard({ match, today, tz }: { match: TalentMatch; today: string; tz: TimeZoneId }) {
   const { profile, matches, overlapMinutes } = match
   return (
@@ -47,7 +48,16 @@ export function TalentCard({ match, today, tz }: { match: TalentMatch; today: st
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="m-0 text-app-h3 text-navy">{profile.name}</h2>
+            <h2 className="m-0 min-w-0 text-app-h3 break-words text-navy">
+              {/* A plain link: a full page load keeps Back right after a same-page jump, which
+                  Next's router ignores. */}
+              <a
+                href={profilePath(profile.handle, tz)}
+                className="focus-ring inline-flex min-h-touch min-w-touch items-center text-accent hover:text-navy"
+              >
+                {profile.name}
+              </a>
+            </h2>
             <TierBadge tier={profile.tier} />
           </div>
           <p className="m-0 text-app-small text-ink">{profile.headline}</p>

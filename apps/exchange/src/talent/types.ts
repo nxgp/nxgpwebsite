@@ -63,6 +63,8 @@ export type TalentSkill = {
 
 export type TalentProfile = {
   id: string
+  /** The profile's URL segment. Stored, never worked out from the name. */
+  handle: string
   name: string
   headline: string
   tier: Tier
@@ -91,9 +93,44 @@ export type TalentMatch = {
   matches: string[]
 }
 
-/** The filtered, ranked list. Sample data today; Supabase later. */
+export type ProfileCredential = {
+  id: string
+  kind: 'assessment' | 'badge'
+  /** Set for a tool badge. */
+  badge?: BadgeId
+  /** For an assessment, the same words as the skill's `evidence`. */
+  title: string
+  /** What was tested, short. */
+  subtitle: string
+  score: number
+  passLine: number
+  /** YYYY-MM-DD. */
+  issuedAt: string
+  /** YYYY-MM-DD. */
+  expiresAt: string
+  summary: { tested: string; checked: string }
+}
+
+export type ProfileWork = {
+  title: string
+  client: string
+  result: string
+  skills: string[]
+}
+
+export type TalentProfileDetail = {
+  profile: TalentProfile
+  credentials: ProfileCredential[]
+  work: ProfileWork[]
+  /** Listed by the developer, not checked by NXGP. */
+  otherCredentials: string[]
+}
+
+/** The filtered, ranked list and one profile. Sample data today; Supabase later. */
 export interface TalentSource {
   search(query: TalentQuery, now: Date): Promise<{ total: number; matches: TalentMatch[] }>
+  /** `null` for an unknown handle and for anyone who is not listed. */
+  profile(handle: string, now: Date): Promise<TalentProfileDetail | null>
 }
 
 export const AVAILABILITY = [

@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
-import TalentError from '../app/(client)/talent/error'
-import Loading from '../app/(client)/talent/loading'
-import Page, { metadata } from '../app/(client)/talent/page'
+import TalentError from '../app/(client)/talent/(list)/error'
+import Loading from '../app/(client)/talent/(list)/loading'
+import Page, { metadata } from '../app/(client)/talent/(list)/page'
 import { count } from '../shells/testing'
 import { ShellError } from '../shells/ShellStates'
 import { NOW, profile, query } from './fixtures'
@@ -38,9 +38,18 @@ describe('talent page', () => {
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Search<\/button>/)
   })
 
-  it('has no save or intro actions, links, ratings or claims about checks', async () => {
+  it('has exactly one link per card, to its profile', async () => {
+    const html = await render()
+    const cards = html.split('<article').slice(1).map((card) => card.split('</article>')[0])
+    for (const card of cards) {
+      expect(count(card, '<a ')).toBe(1)
+      expect(card).toMatch(/<h2[^>]*><a [^>]*href="\/exchange\/talent\/[a-z0-9-]+"/)
+    }
+    expect(count(html, '<a ')).toBe(cards.length)
+  })
+
+  it('has no save or intro actions, ratings or claims about checks', async () => {
     const html = await render({ q: 'react' })
-    expect(html).not.toContain('<a ')
     expect(html).not.toMatch(/Save|Request intro|Scout|rating|score|ID-verified|interviewed/i)
   })
 
@@ -162,7 +171,7 @@ describe('talent card', () => {
   })
 
   it('shows the name, a decorative avatar, two credentials, rate and availability', () => {
-    expect(html).toMatch(/<h2[^>]*>Ada Example<\/h2>/)
+    expect(html).toMatch(/<h2[^>]*><a [^>]*href="\/exchange\/talent\/person-x"[^>]*>Ada Example<\/a><\/h2>/)
     expect(html).toMatch(/<span aria-hidden="true"[^>]*><span aria-hidden="true">AE<\/span>/)
     expect(html).toContain('Second')
     expect(html).not.toContain('Third')
