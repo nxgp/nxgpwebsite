@@ -1,29 +1,37 @@
-// The Exchange's own entry points. They live in this app, not on the marketing
-// site, so the `exchange` flag that 404s the app covers them too. Each points at
-// /exchange until its story adds the real page; otherwise unstyled until the app shells.
-const entryPoints = [
-  { label: 'Apply as a developer', href: '/exchange' },
-  { label: 'Sign in', href: '/exchange' },
-  { label: 'Post a brief', href: '/exchange' },
-]
+import { Button } from '@nxgp/ui/basic/Button'
+import { AppTopHeader } from '@nxgp/ui/shells/AppTopHeader'
+import { HOME_HREF, header } from '../home/content'
+import { Logo } from '../home/Logo'
 
-// The one bit of styling: a 44px-tall touch target on each link.
-const target = { display: 'inline-block', lineHeight: '44px' }
-
+// The public header. The entry points live in this app, not on the marketing site, so the
+// `exchange` flag that 404s the app covers them too.
 export function ExchangeHeader() {
+  const { apply, signIn, postBrief } = header
   return (
-    <header>
-      <nav aria-label="Exchange">
-        <ul>
-          {entryPoints.map((e) => (
-            <li key={e.label}>
-              <a href={e.href} style={target}>
-                {e.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-    </header>
+    <AppTopHeader
+      // Extra side padding on wide screens keeps the bar on the page's 1280px container.
+      className="px-[max(0px,calc((100%_-_1280px)/2))]"
+      brand={
+        <a href={HOME_HREF} aria-label={header.brandName} className="focus-ring inline-flex min-h-touch items-center gap-3">
+          <Logo className="h-6 w-auto text-navy sm:h-7" />
+          <span className="label-app border-l border-hairline pl-3 text-accent">{header.product}</span>
+        </a>
+      }
+      navLabel={header.navLabel}
+      navItems={header.nav}
+      menuActions={
+        <>
+          <Button variant="text" href={apply.href}>
+            {apply.label}
+          </Button>
+          <Button variant="text" href={signIn.href}>
+            {signIn.label}
+          </Button>
+          <Button variant="secondary" href={postBrief.href}>
+            {postBrief.label}
+          </Button>
+        </>
+      }
+    />
   )
 }
