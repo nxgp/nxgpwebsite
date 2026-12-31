@@ -94,6 +94,7 @@ const hourly = (over: object = {}) => ({
   hoursPerWeek: 30,
   startDate: '2027-01-04',
   plannedEndDate: null,
+  notAFitAt: null,
   ...over,
 })
 const fixed = (over: object = {}) => hourly({ type: 'fixed', ...over })
@@ -767,6 +768,16 @@ describe('submitTimesheet', () => {
       submittedAt: NOW,
     })
     expect(value.event).toMatchObject({ itemId: 'ts_1' })
+  })
+
+  it('refuses a week that is disputed, and says so', () => {
+    expect(
+      problems(
+        submitTimesheet(hourly(), [timesheet({ status: 'disputed' })], input, ctx(developer)),
+      ),
+    ).toEqual([
+      { field: 'weekStart', message: 'This week is disputed, so it can no longer change.' },
+    ])
   })
 
   it('refuses a week that is waiting, or approved', () => {
@@ -3647,5 +3658,109 @@ describe('the developer, the currency and the week', () => {
     expect(result.csv).toContain(`"'  +SUM(1,2)"`)
     expect(result.csv).toContain(`'\u00a0-2+3`)
     expect(result.csv).toContain(',INV 1001,')
+  })
+})
+
+describe('disputes and Nx Assurance (NXGP-56)', () => {
+  // A timesheet submitted Mar 5 15:00Z for the week of Mar 1 is due Mar 9 06:00Z.
+  const DUE = '2027-03-09T06:00:00.000Z'
+  const AFTER = '2027-03-09T06:00:00Z'
+  const warnings = [
+    { at: '2027-03-07T06:05:00.000Z', hoursBefore: 48, forDueAt: DUE },
+    { at: '2027-03-08T18:05:00.000Z', hoursBefore: 12, forDueAt: DUE },
+  ]
+  const reason = { at: '2027-03-06T09:00:00.000Z', by: APPROVER, reason: 'Why so many?' }
+
+  it('reads a disputed timesheet, from a submission, a query or an approval', () => {
+    expect(readTimesheet(timesheet({ status: 'disputed' }))).not.toBe(null)
+    expect(readTimesheet(timesheet({ status: 'disputed', response: reason }))).not.toBe(null)
+    expect(readTimesheet(timesheet({ status: 'disputed', approval: approval() }))).not.toBe(null)
+    // Never one that was not submitted, or that was marked before it was approved.
+    expect(readTimesheet(timesheet({ status: 'disputed', submittedAt: null }))).toBe(null)
+    expect(
+      readTimesheet(
+        timesheet({
+          status: 'disputed',
+          approval: approval('2027-03-06T09:00:00.000Z'),
+          invoice: { at: '2027-03-06T08:00:00.000Z', by: STAFF, reference: null },
+        }),
+      ),
+    ).toBe(null)
+  })
+
+  it('neither warns about nor auto-approves a disputed timesheet or milestone', () => {
+    const ts = timesheet({ status: 'disputed', warnings })
+    expect(
+      warningsDue([{ item: ts, engagement: hourly() }], '2027-03-07T06:00:00Z', settings).due,
+    ).toEqual([])
+    const auto = autoApprovals([{ item: ts, engagement: hourly() }], AFTER, settings)
+    expect(auto).toEqual({ ready: [], needsPerson: [], failures: [] })
+    expect(fields(autoApprove(ts, hourly(), settings, ctx(timer, AFTER)))).toEqual(['item'])
+    // The same timesheet, not disputed, would have been approved: the dispute is what stops it.
+    expect(
+      autoApprovals([{ item: timesheet({ warnings }), engagement: hourly() }], AFTER, settings)
+        .ready,
+    ).toEqual([{ index: 0, itemId: 'ts_1' }])
+    const ms = milestone({ status: 'disputed' })
+    expect(
+      autoApprovals([{ item: ms, engagement: fixed() }], '2027-04-01T00:00:00Z', settings).ready,
+    ).toEqual([])
+  })
+
+  it('does not bill, mark or count as approved a disputed timesheet', () => {
+    const ts = timesheet({ status: 'disputed', approval: approval() })
+    expect(itemState(ts)).toBe('disputed')
+    expect(fields(markInvoiced(ts, { reference: null }, ctx(staff)))).toEqual(['item'])
+    expect(fields(markPaid(ts, { reference: null }, ctx(staff)))).toEqual(['item'])
+    const totals = ok(engagementTotals(hourly(), [ts]))
+    expect(totals).toMatchObject({ approvedHours: 0, approvedAmountCents: 0, waitingCount: 0 })
+    // The item is read, and left out of the file because it is disputed, not because it failed.
+    const exported = ok(financeExport([ts], { only: 'all' }, ctx(staff)))
+    expect(exported.rows).toEqual([])
+    expect(exported.failures).toEqual([])
+    const notDisputed = ok(
+      financeExport(
+        [timesheet({ status: 'approved', approval: approval() })],
+        { only: 'all' },
+        ctx(staff),
+      ),
+    )
+    expect(notDisputed.rows).toHaveLength(1)
+  })
+
+  it('reads when an engagement was flagged as not a fit, and refuses it left out or broken', () => {
+    expect(readEngagement(hourly({ notAFitAt: '2027-03-08T10:00:00.000Z' }))).toMatchObject({
+      notAFitAt: '2027-03-08T10:00:00.000Z',
+    })
+    for (const notAFitAt of [undefined, '', 'soon', 5, '2027-03-08']) {
+      expect(readEngagement(hourly({ notAFitAt }))).toBe(null)
+    }
+  })
+
+  it('auto-approves nothing on an engagement flagged as not a fit, and says a person decides', () => {
+    const flagged = hourly({ notAFitAt: '2027-03-08T10:00:00.000Z' })
+    const item = timesheet({ warnings })
+    const auto = autoApprovals([{ item, engagement: flagged }], AFTER, settings)
+    expect(auto.ready).toEqual([])
+    expect(auto.needsPerson).toEqual([
+      {
+        index: 0,
+        itemId: 'ts_1',
+        reason:
+          'The client flagged this engagement as not a fit, so work not approved is not billed.',
+      },
+    ])
+    expect(problems(autoApprove(item, flagged, settings, ctx(timer, AFTER)))[0].message).toBe(
+      'The client flagged this engagement as not a fit, so work not approved is not billed.',
+    )
+    expect(
+      warningsDue([{ item: timesheet(), engagement: flagged }], '2027-03-07T06:00:00Z', settings)
+        .due,
+    ).toEqual([])
+    // The same timesheet on an engagement that is not flagged is warned about.
+    expect(
+      warningsDue([{ item: timesheet(), engagement: hourly() }], '2027-03-07T06:00:00Z', settings)
+        .due,
+    ).toHaveLength(1)
   })
 })
