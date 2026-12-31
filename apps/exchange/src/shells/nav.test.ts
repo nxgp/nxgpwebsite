@@ -40,6 +40,17 @@ describe('shell navigation', () => {
     expect(pageHref('client', 'new-brief')).toBe('/exchange/shells/client/new-brief')
   })
 
+  it('links Talent in the nav to its real route, and leaves the preview page URL alone', () => {
+    expect(navItemsFor('client', 'talent').map((i) => i.href)).toEqual([
+      '/exchange/shells/client',
+      '/exchange/talent',
+      '/exchange/shells/client/software',
+      '/exchange/shells/client/how-vetting-works',
+    ])
+    expect(pageHref('client', 'talent')).toBe('/exchange/shells/client/talent')
+    expect(findPage('client', 'talent')?.label).toBe('Talent')
+  })
+
   it('finds the page for a segment: null is the first item, the first slug is not a second URL', () => {
     expect(findPage('ops', null)?.label).toBe('Vetting')
     expect(findPage('ops', 'placements')?.label).toBe('Placements')
