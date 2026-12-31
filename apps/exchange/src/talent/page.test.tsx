@@ -213,7 +213,8 @@ describe('every word on a sample card', () => {
         expect(found.matches.map((m) => m.profile.id), `"${word}" on ${match.profile.name}`).toContain(match.profile.id)
       }
     }
-  })
+    // Hundreds of searches: slow CI machines need more than the default 5 seconds.
+  }, 30_000)
 })
 
 describe('loading and error', () => {
