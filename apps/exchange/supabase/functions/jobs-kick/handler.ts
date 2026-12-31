@@ -12,7 +12,7 @@
 // not followed, and only the worker's status code is returned.
 import { sign, verify } from './signature.ts'
 
-const WORKER_PATH_SUFFIX = '/exchange/api/jobs/worker'
+const WORKER_PATH = '/exchange/api/jobs/worker'
 const SKEW_SECONDS = 120
 // Timeouts nest: the worker has an 8 s budget and claims nothing new in its last
 // 3 s, this gives up on it after 10 s, and pg_net (jobs.kick_worker) waits 15 s
@@ -24,11 +24,13 @@ const empty = (status: number, headers?: Record<string, string>) => new Response
 /** A value without the newline or spaces a paste can add; blank is missing. */
 const trimmed = (value: string | undefined) => value?.trim() || undefined
 
-/** The worker URL, if it is https and ends in the worker route; else null. */
+/** The worker URL, if it is https, its path is exactly the worker route and it has nothing extra; else null. */
 function workerUrl(value: string | undefined): string | null {
-  if (!value || !URL.canParse(value)) return null
+  // With an exact path, a ?, # or @ can only start a query, a fragment or user
+  // info. Checked on the raw value, because URL reports empty ones as absent.
+  if (!value || /[?#@]/.test(value) || !URL.canParse(value)) return null
   const url = new URL(value)
-  return url.protocol === 'https:' && url.pathname.endsWith(WORKER_PATH_SUFFIX) ? value : null
+  return url.protocol === 'https:' && url.pathname === WORKER_PATH ? value : null
 }
 
 export async function handleKick(
@@ -61,7 +63,7 @@ export async function handleKick(
   const bypass = trimmed(env.VERCEL_PROTECTION_BYPASS)
   if (!url || !workerSecret || !bypass) {
     const bad = [
-      !url && 'JOBS_WORKER_URL (an https URL ending in /exchange/api/jobs/worker)',
+      !url && 'JOBS_WORKER_URL (an https URL with the path exactly /exchange/api/jobs/worker, and no query, fragment or user)',
       !workerSecret && 'JOBS_WORKER_SECRET',
       !bypass && 'VERCEL_PROTECTION_BYPASS',
     ].filter(Boolean)

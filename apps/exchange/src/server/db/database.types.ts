@@ -144,7 +144,7 @@ isOneToOne: false
       } },
 "job_claim":
 { Args: { "p_limit"?: number,"p_max_attempts"?: number,"p_visibility_seconds"?: number }; Returns: {
-              "attempt": number,"completed_steps": Json,"event": Json,"job_id": string,"msg_id": number,"payload": Json,"type": string
+              "attempt": number,"completed_steps": Json,"crashed": boolean,"event": Json,"job_id": string,"msg_id": number,"payload": Json,"type": string
             }[]
                            },
 "job_complete_step":

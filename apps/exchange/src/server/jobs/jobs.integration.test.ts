@@ -394,6 +394,50 @@ describe('a job that keeps failing ends in the dead-letter queue', () => {
   })
 })
 
+describe('crashed jobs do not hold up the jobs behind them', () => {
+  it('logs three jobs that crashed and finishes the healthy job behind them in one run', async () => {
+    const ran: string[] = []
+    const recording = (type: string): JobHandler => ({
+      type,
+      steps: [{ name: 'record', run: async (ctx) => { ran.push(ctx.jobId); return {} } }],
+    })
+    await harness().drain()
+
+    const enqueue = async (type: string) => {
+      const { data, error } = await probe.rpc('job_enqueue', { p_type: type, p_payload: { run } })
+      expect(error).toBeNull()
+      return data as string
+    }
+    const crashedIds = [await enqueue('test.crashes'), await enqueue('test.crashes'), await enqueue('test.crashes')]
+
+    // Claim them and never finish, as a dying worker would. Handing them back keeps their read count at 1.
+    const claimed = await probe.rpc('job_claim', { p_limit: 50, p_visibility_seconds: 30, p_max_attempts: 10 })
+    expect(claimed.error).toBeNull()
+    const rows = claimed.data ?? []
+    for (const r of rows) {
+      await probe.rpc('job_fail', { p_msg_id: r.msg_id, p_error: 'released', p_retry_in_seconds: 1, p_give_up: false })
+    }
+    const msgIds = crashedIds.map((id) => rows.find((r) => r.job_id === id)!.msg_id)
+    await sleep(1500)
+    const healthyId = await enqueue('test.after_crash')
+
+    // One attempt allowed, so the second read of those three is one too many.
+    const h = harness({
+      policy: { ...FAST, maxAttempts: 1 },
+      extraHandlers: [recording('test.crashes'), recording('test.after_crash')],
+    })
+    await h.runOnce()
+
+    for (const id of crashedIds) {
+      expect(h.outcomes(id)).toEqual([{ type: 'test.crashes', job_id: id, attempt: 1, outcome: 'crashed' }])
+      expect(ran).not.toContain(id)
+    }
+    expect(h.outcomes(healthyId).map((l) => [l.attempt, l.outcome])).toEqual([[1, 'succeeded']])
+    expect(ran).toContain(healthyId)
+    for (const msgId of msgIds) expect(await isOutOfLiveQueue(msgId)).toBe(true)
+  })
+})
+
 describe('the queue is closed to signed-in users and anon', () => {
   const calls: Array<[string, Record<string, unknown>]> = [
     ['job_claim', { p_limit: 1, p_visibility_seconds: 30, p_max_attempts: 5 }],

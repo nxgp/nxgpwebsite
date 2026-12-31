@@ -31,8 +31,10 @@ type Ack<T> = { ok: true; data: T } | { ok: false; code?: string }
 
 // ^[a-z][a-z0-9_]{0,62}$, like the checkpoint column.
 const STEP_NAME = /^[a-z][a-z0-9_]{0,62}$/
+// As job_enqueue checks it.
+const JOB_TYPE = /^[a-z][a-z0-9_.:-]{0,63}$/
 
-/** A job that can never succeed on a retry (a bad step name, an output too large): dead-lettered as 'invalid'. */
+/** A job that can never succeed on a retry (a step that returns no object, a checkpoint the database refuses): dead-lettered as 'invalid'. */
 class InvalidJobError extends Error {
   override name = 'InvalidJobError'
 }
@@ -113,10 +115,14 @@ function parseMessage(row: unknown): Message | null {
 
 /**
  * One worker run: publish due events, then claim jobs one at a time and run
- * them until a claim returns nothing, `maxJobs` is reached or less than
+ * them until a claim returns no rows, `maxJobs` is reached or less than
  * `claimReserveMs` of the time budget is left. Claiming one at a time means
  * nothing is claimed and left waiting behind a slow job. A job cut off by the
  * budget is retried in 5 s.
+ *
+ * A claim can also return crashed jobs, which the database has already
+ * dead-lettered: each is logged and counted as dead, not run or acknowledged,
+ * and doesn't count towards `maxJobs`.
  *
  * Every job step is checkpointed, so a retried job skips what finished. If an
  * acknowledgement (checkpoint, success, failure) can't be sent, the worker logs
@@ -201,7 +207,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
       if (Object.hasOwn(msg.completed, step.name)) continue
       if (budget.signal.aborted) throw new BudgetSpentError('worker time budget spent')
       const output = await step.run(ctx)
-      if (!isObject(output)) throw new Error(`step ${step.name} did not return an object`)
+      if (!isObject(output)) throw new InvalidJobError(`step ${step.name} did not return an object`)
       ctx.outputs[step.name] = output
       const saved = await ack('job_complete_step', msg.jobId, () =>
         queue.rpc('job_complete_step', { p_job_id: msg.jobId, p_step: step.name, p_output: output as Json }),
@@ -223,7 +229,7 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
   async function rejectMalformed(row: unknown): Promise<Outcome> {
     const msgId = isObject(row) ? row.msg_id : undefined
     if (typeof msgId !== 'number' || !Number.isSafeInteger(msgId)) {
-      return 'ack_failed' // nothing to acknowledge; it comes back and is dead-lettered as crashed
+      return 'ack_failed' // nothing to acknowledge; it comes back until a claim dead-letters it as crashed
     }
     return fail({ msgId, jobId: null }, new Error('malformed job message'), true, 'invalid', 1)
   }
@@ -233,6 +239,10 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
     if (!handler) return fail(msg, new Error(`no handler for job type ${msg.type}`), true, 'unknown_type', 1)
     if (handler.steps.some((step) => !STEP_NAME.test(step.name))) {
       return fail(msg, new Error(`handler for job type ${msg.type} has an invalid step name`), true, 'invalid', 1)
+    }
+    // Checkpoints are per step name, so a second step of a name would share the first one's.
+    if (new Set(handler.steps.map((step) => step.name)).size !== handler.steps.length) {
+      return fail(msg, new Error(`handler for job type ${msg.type} has two steps with the same name`), true, 'invalid', 1)
     }
     try {
       return await runSteps(msg, handler)
@@ -253,6 +263,20 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
     count(outcome)
   }
 
+  /**
+   * A job the claim dead-lettered because the worker died every time. The
+   * message may hold anything, so only well-formed values are logged.
+   */
+  function noteCrashed({ type, job_id, attempt }: Record<string, unknown>): void {
+    note({
+      type: typeof type === 'string' && JOB_TYPE.test(type) ? type : null,
+      job_id: isId('job', job_id) ? job_id : null,
+      attempt: Number.isSafeInteger(attempt) ? attempt : null,
+      outcome: 'crashed',
+    })
+    result.dead++
+  }
+
   function count(outcome: Outcome): void {
     if (outcome === 'succeeded') result.succeeded++
     else if (outcome === 'retrying') result.retried++
@@ -265,7 +289,8 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
     const relayed = await ack('job_relay_outbox', null, () => queue.rpc('job_relay_outbox', { p_limit: 100 }))
     if (relayed.ok && typeof relayed.data === 'number') result.relayed = relayed.data
 
-    for (let ran = 0; ran < maxJobs; ran++) {
+    let ran = 0
+    while (ran < maxJobs) {
       const left = deadline - now()
       if (left <= 0 || left < claimReserveMs) break
       const { data, error } = await queue.rpc('job_claim', {
@@ -278,12 +303,16 @@ export async function runWorker(opts: WorkerOptions): Promise<WorkerResult> {
         note({ warn: 'job_claim failed', code: error.code ?? null })
         throw new Error(`job_claim failed (${error.code})`)
       }
-      // An empty answer ends the run. (A message that had crashed too often is
-      // dead-lettered inside the claim and not returned; any jobs behind it
-      // wait for the next kick, at most 30 seconds away.)
-      const row: unknown = Array.isArray(data) ? data[0] : undefined
-      if (row === undefined) break
-      await handle(row)
+      const rows: unknown[] = Array.isArray(data) ? data : []
+      if (rows.length === 0) break
+      for (const row of rows) {
+        if (isObject(row) && row.crashed === true) {
+          noteCrashed(row)
+        } else {
+          await handle(row)
+          ran++
+        }
+      }
     }
   } finally {
     clearTimeout(timer)

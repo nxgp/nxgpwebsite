@@ -167,9 +167,14 @@ $$;
 
 -- Hands out up to p_limit jobs that are due, each hidden from other workers for
 -- p_visibility_seconds. attempt is how many times the job has been handed out,
--- this time included. A job handed out more than p_max_attempts times means the
--- worker died every time; it goes to the dead-letter queue (reason 'crashed')
--- and is not returned. completed_steps is {step: output} for the checkpoints.
+-- this time included. completed_steps is {step: output} for the checkpoints.
+--
+-- A job handed out more than p_max_attempts times means the worker died every
+-- time. It goes to the dead-letter queue (reason 'crashed') and is also
+-- returned, marked crashed, so the worker can log it. A crashed row is not to
+-- be run or acknowledged: attempt is the last one that ran, payload and event
+-- are null and completed_steps is empty. Crashed rows don't count towards
+-- p_limit. One call reads at most 100 messages; the rest stay due.
 create function public.job_claim(
   p_limit integer default 5,
   p_visibility_seconds integer default 120,
@@ -181,7 +186,8 @@ create function public.job_claim(
   type text,
   payload jsonb,
   event jsonb,
-  completed_steps jsonb
+  completed_steps jsonb,
+  crashed boolean
 )
 language plpgsql volatile security definer
 set search_path = ''
@@ -191,32 +197,50 @@ declare
   v_vt integer := least(greatest(coalesce(p_visibility_seconds, 120), 30), 900);
   v_max integer := least(greatest(coalesce(p_max_attempts, 5), 1), 10);
   v_msg record;
+  v_read_cap constant integer := 100;  -- messages read in one call
+  v_read integer := 0;
+  v_healthy integer := 0;
+  v_batch integer;
 begin
   if app.current_db_role() not in ('service_role', 'postgres') then
     raise exception 'not allowed' using errcode = '42501';
   end if;
-  for v_msg in select * from pgmq.read('jobs', v_vt, v_limit) loop
-    if v_msg.read_ct > v_max then
-      perform jobs.dead_letter(
-        v_msg.message,
-        'worker did not finish after ' || v_max || ' attempts',
-        v_msg.read_ct - 1,
-        'crashed'
-      );
-      perform pgmq.archive('jobs', v_msg.msg_id);
-    else
+  while v_healthy < v_limit and v_read < v_read_cap loop
+    v_batch := 0;
+    -- Never read more than can still be returned: a read hides the message.
+    for v_msg in select * from pgmq.read('jobs', v_vt, least(v_limit - v_healthy, v_read_cap - v_read)) loop
+      v_batch := v_batch + 1;
+      -- The OUT columns keep their values between rows: set every one, both ways.
       msg_id := v_msg.msg_id;
-      attempt := v_msg.read_ct;
       job_id := v_msg.message ->> 'job_id';
       type := v_msg.message ->> 'type';
-      payload := v_msg.message -> 'payload';
-      event := nullif(v_msg.message -> 'event', 'null'::jsonb);
-      completed_steps := coalesce(
-        (select jsonb_object_agg(s.step, s.output) from jobs.steps s where s.job_id = v_msg.message ->> 'job_id'),
-        '{}'
-      );
+      crashed := v_msg.read_ct > v_max;
+      if crashed then
+        perform jobs.dead_letter(
+          v_msg.message,
+          'worker did not finish after ' || v_max || ' attempts',
+          v_msg.read_ct - 1,
+          'crashed'
+        );
+        perform pgmq.archive('jobs', v_msg.msg_id);
+        attempt := v_msg.read_ct - 1;
+        payload := null;
+        event := null;
+        completed_steps := '{}';
+      else
+        v_healthy := v_healthy + 1;
+        attempt := v_msg.read_ct;
+        payload := v_msg.message -> 'payload';
+        event := nullif(v_msg.message -> 'event', 'null'::jsonb);
+        completed_steps := coalesce(
+          (select jsonb_object_agg(s.step, s.output) from jobs.steps s where s.job_id = v_msg.message ->> 'job_id'),
+          '{}'
+        );
+      end if;
       return next;
-    end if;
+    end loop;
+    exit when v_batch = 0;
+    v_read := v_read + v_batch;
   end loop;
 end
 $$;

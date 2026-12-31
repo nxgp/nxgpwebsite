@@ -278,7 +278,7 @@ these are reachable from the Data API or by `anon`, `authenticated` or
 | Function | Does |
 |---|---|
 | `job_enqueue(p_type, p_payload, p_delay_seconds)` | Puts a job on the queue with no event. Returns its `job_id`. Delay 0 to 3600 s |
-| `job_claim(p_limit, p_visibility_seconds, p_max_attempts)` | Hands out due jobs: limit 1 to 50, hidden for 30 to 900 s, at most 1 to 10 attempts. Returns the message, the attempt number and the completed steps with their outputs |
+| `job_claim(p_limit, p_visibility_seconds, p_max_attempts)` | Hands out due jobs: limit 1 to 50, hidden for 30 to 900 s, at most 1 to 10 attempts. Returns the message, the attempt number and the completed steps with their outputs. Jobs that used up their attempts are dead-lettered and also returned, marked `crashed`, outside the limit. Reads at most 100 messages a call |
 | `job_complete_step(p_job_id, p_step, p_output)` | Records a checkpoint. The first one for a step wins |
 | `job_succeed(p_msg_id)` | Archives the job |
 | `job_fail(p_msg_id, p_error, p_retry_in_seconds, p_give_up, p_reason)` | Retry in 1 to 3600 s, or move to `jobs_dead` and archive. Returns `retrying`, `dead` or `missing` |
@@ -294,7 +294,8 @@ The SQL clamps what the worker asks for and does the dead-letter move.
 | A step throws | Before attempt 5: retry after 30 s doubled each attempt (30, 60, 120, 240 s), capped at 15 min, plus up to 10% jitter. Attempt 5: `jobs_dead`, reason `failed` |
 | The run's 8 s budget cuts a job off | Retry in 5 s, so the next tick picks it up. It counts as an attempt. On attempt 5: `jobs_dead`, reason `failed` |
 | A permanent error, an unknown job type or a bad message | `jobs_dead` at once (`permanent`, `unknown_type`, `invalid`) |
-| The worker dies mid-job (crash, timeout, deploy) | No acknowledgement, so the message reappears after its visibility timeout (120 s) and counts as an attempt. After more than 5 reads, `job_claim` moves it to `jobs_dead` with reason `crashed` |
+| A step returns something other than an object, or a handler has two steps of one name | `jobs_dead` at once, reason `invalid`. With duplicate names, no step runs |
+| The worker dies mid-job (crash, timeout, deploy) | No acknowledgement, so the message reappears after its visibility timeout (120 s) and counts as an attempt. After more than 5 reads, `job_claim` moves it to `jobs_dead` with reason `crashed` and returns it marked `crashed`, for the worker to log |
 | A retried job | Steps with a checkpoint are skipped and get their stored outputs |
 | Success | Archived. The archive and the checkpoints are kept 14 days, then purged daily |
 | `jobs_dead` | Kept until someone acts on it (below) |
@@ -307,14 +308,15 @@ stack and no payload; steps must not put a secret in an error message.
 How a run behaves (`src/server/jobs/worker.ts`):
 
 - It first calls `job_relay_outbox(100)`, then claims one job at a time (hidden
-  for 120 s) until a claim returns nothing, 25 jobs are done or less than 3 s of
+  for 120 s) until a claim returns no rows, 25 jobs are done or less than 3 s of
   the route's 8 s budget is left (`WORKER_BUDGET_MS` in `src/server/jobs/http.ts`;
   the worker's own default, for other callers, is longer; the 3 s is the
   `claimReserveMs` option). Claiming one at a time means nothing is claimed
   and left waiting behind a slow job, and the reserve means a job is rarely
-  started near the end of the budget. A claim also returns nothing when all it
-  did was dead-letter a crashed job; the next tick carries on. The signal a
-  step gets (`ctx.signal`) aborts when the 8 s are up. A job the budget cuts
+  started near the end of the budget. A claim can also return crashed jobs,
+  already dead-lettered. The worker logs them and counts them as dead, without
+  running or acknowledging them, and they don't count towards the 25. The
+  signal a step gets (`ctx.signal`) aborts when the 8 s are up. A job the budget cuts
   off (a step still left to start, or the abort itself thrown) fails that
   attempt and is released to retry in 5 s, not after the backoff, because it
   did nothing wrong. Any other error, however late, gets the normal backoff.
@@ -334,7 +336,8 @@ How a run behaves (`src/server/jobs/worker.ts`):
   output. After the last step, `job_succeed` archives the message.
 - A `PermanentJobError` (`src/server/jobs/types.ts`), an unknown job type, a
   malformed message, a handler with a step name outside `^[a-z][a-z0-9_]{0,62}$`
-  or a checkpoint the database refuses for good (an error code starting 22 or
+  or with two steps of one name, a step that returns something other than an
+  object, or a checkpoint the database refuses for good (an error code starting 22 or
   23, such as an output over 64 KiB; reason `invalid`) goes straight to
   `jobs_dead`. Any other error retries
   until attempt 5.
@@ -342,7 +345,9 @@ How a run behaves (`src/server/jobs/worker.ts`):
   worker logs it and moves on. The message reappears after its visibility
   timeout, the same path as a crash.
 - It logs one JSON line per job (type, job id, attempt, outcome, milliseconds)
-  and returns only counts. Never payloads or environment values.
+  and returns only counts. The line for a crashed job has the outcome `crashed`
+  and no milliseconds, and a type, id or attempt that isn't well-formed is
+  logged as null. Never payloads or environment values.
 
 ### Step idempotency
 
@@ -367,7 +372,8 @@ checkpoint right after the effect, and put what later steps need in its output.
 3. Add the handler, its steps and its tests in `src/server/jobs/`, and register
    it in `src/server/jobs/registry.ts`. A job type with no handler goes to
    `jobs_dead` as `unknown_type`. A handler is `{ type, steps }`; each step is
-   `{ name, run(ctx) }` and returns the JSON object to checkpoint. `ctx` has the
+   `{ name, run(ctx) }`, with a name no other step of the handler has, and must
+   return an object, the JSON to checkpoint. `ctx` has the
    job's database client (`ctx.db`), the event and payload, the outputs of
    earlier steps (`ctx.outputs`) and `ctx.signal`. Throw `PermanentJobError`
    when a retry can't help. Anything `ctx.db` writes is audited as
@@ -403,8 +409,9 @@ is the sample: a read-only, three-step digest of a new organization
   POST to `JOBS_WORKER_URL` with the host's bypass header and a fresh worker
   signature, and returns only `{"worker_status": <number>}`. It forwards
   nothing from the incoming request, doesn't follow redirects, gives up after
-  10 s (504; a network error is 502), and refuses a `JOBS_WORKER_URL` that
-  isn't https or doesn't end in `/exchange/api/jobs/worker` (503). Its logic is
+  10 s (504; a network error is 502), and refuses (503) a `JOBS_WORKER_URL`
+  that isn't https, whose path isn't exactly `/exchange/api/jobs/worker`, or
+  that has a query, fragment or user. Its logic is
   in `handler.ts`, with no Deno globals, so vitest covers it; `index.ts` is the
   `Deno.serve` line. JWT verification is off for it (`config.jsonc`), because
   the database can't hold a JWT safely; the HMAC is its authentication.
@@ -546,8 +553,8 @@ A person does these (nothing here is committed or scripted), in this order:
    setting comes from `config.jsonc`).
 3. Set its secrets with `supabase secrets set`: `JOBS_KICK_SECRET` and
    `JOBS_WORKER_SECRET` (each 32 or more random bytes, different from each
-   other), `JOBS_WORKER_URL` (the Preview to test, ending in
-   `/exchange/api/jobs/worker`) and `VERCEL_PROTECTION_BYPASS` (the project's
+   other), `JOBS_WORKER_URL` (the Preview to test, over https, with the path
+   exactly `/exchange/api/jobs/worker` and nothing after it) and `VERCEL_PROTECTION_BYPASS` (the project's
    Protection Bypass for Automation secret from Vercel). Pointing the cron at
    another Preview means changing `JOBS_WORKER_URL` only.
 4. Store the database's two settings in Vault through the dashboard's Vault

@@ -17,13 +17,17 @@ const row = (msg_id: number, job_id: string, overrides: Row = {}): Row => ({
   payload: { n: msg_id },
   event: null,
   completed_steps: {},
+  crashed: false,
   ...overrides,
 })
+/** As job_claim returns a job it has dead-lettered because the worker died every time. */
+const crashedRow = (msg_id: number, job_id: string, overrides: Row = {}): Row =>
+  row(msg_id, job_id, { attempt: 5, payload: null, crashed: true, ...overrides })
 
 type AckFault = (name: string, args: Record<string, unknown>) => 'error' | 'throw' | { code: string } | undefined
 
-/** A stand-in for the queue API: hands out the rows one per claim, and records every call. */
-function fakeQueue(rows: Row[], opts: { fault?: AckFault; relayed?: number; claimError?: boolean; relayError?: boolean } = {}) {
+/** A stand-in for the queue API: each claim hands out the next row, or the next array of rows, and every call is recorded. */
+function fakeQueue(rows: Array<Row | Row[]>, opts: { fault?: AckFault; relayed?: number; claimError?: boolean; relayError?: boolean } = {}) {
   const pending = [...rows]
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []
   const dbNames: string[] = []
@@ -41,7 +45,7 @@ function fakeQueue(rows: Row[], opts: { fault?: AckFault; relayed?: number; clai
       case 'job_claim': {
         if (opts.claimError) return { data: null, error: { code: '08006' } }
         const next = pending.shift()
-        return { data: next ? [next] : [], error: null }
+        return { data: next ? [next].flat() : [], error: null }
       }
       case 'job_fail':
         return { data: args.p_give_up ? 'dead' : 'retrying', error: null }
@@ -329,12 +333,39 @@ describe('runWorker: failures', () => {
     expect(q.named('job_fail')[0]!.args.p_error).toBe('Error: a non-error value was thrown')
   })
 
-  it('treats a step that returns something other than an object as a failure', async () => {
-    const h = handler([['bad', (async () => 'text') as unknown as () => Record<string, unknown>]])
-    const q = fakeQueue([row(1, JOB_A)])
+  it.each([
+    ['a string', 'text'],
+    ['null', null],
+    ['undefined', undefined],
+    ['an array', [1]],
+    ['a number', 7],
+  ])('dead-letters a step that returns %s as invalid on the first attempt, with no checkpoint', async (_label, output) => {
+    const later = vi.fn(async () => ({}))
+    const h = handler([['bad', (async () => output) as unknown as () => Record<string, unknown>], ['later', later]])
+    const q = fakeQueue([row(1, JOB_A, { attempt: 1 })])
     const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
-    expect(result.retried).toBe(1)
+
+    expect(result).toEqual({ relayed: 0, succeeded: 0, retried: 0, dead: 1 })
+    expect(q.named('job_fail')).toHaveLength(1)
+    expect(q.named('job_fail')[0]!.args).toMatchObject({ p_msg_id: 1, p_give_up: true, p_reason: 'invalid' })
     expect(q.named('job_complete_step')).toHaveLength(0)
+    expect(q.named('job_succeed')).toHaveLength(0)
+    expect(later).not.toHaveBeenCalled()
+  })
+
+  it('dead-letters a job whose handler has two steps of one name as invalid, before running any step', async () => {
+    const step = vi.fn(async () => ({}))
+    const h = handler([['twice_named', step], ['other', step], ['twice_named', step]])
+    const q = fakeQueue([row(1, JOB_A, { attempt: 1 })])
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
+
+    expect(step).not.toHaveBeenCalled()
+    expect(result).toEqual({ relayed: 0, succeeded: 0, retried: 0, dead: 1 })
+    expect(q.dbNames).toEqual(['jobs.worker']) // no job client was made
+    expect(q.named('job_complete_step')).toHaveLength(0)
+    const args = q.named('job_fail')[0]!.args
+    expect(args).toMatchObject({ p_give_up: true, p_reason: 'invalid' })
+    expect(String(args.p_error)).not.toContain('twice_named')
   })
 
   it('does not run later steps after a failure, and keeps the earlier checkpoints', async () => {
@@ -344,6 +375,85 @@ describe('runWorker: failures', () => {
     await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log: vi.fn() })
     expect(third).not.toHaveBeenCalled()
     expect(q.named('job_complete_step').map((c) => c.args.p_step)).toEqual(['one'])
+  })
+})
+
+describe('runWorker: crashed jobs returned by a claim', () => {
+  it('logs and counts each as dead, runs and acknowledges none, and runs the healthy job returned with them', async () => {
+    const ran: string[] = []
+    const h = handler([['only', async (ctx) => { ran.push(ctx.jobId); return {} }]])
+    const q = fakeQueue([[crashedRow(1, JOB_A), crashedRow(2, JOB_B, { attempt: 3 }), row(3, JOB_C)]])
+    const log = vi.fn()
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(h), policy: fast, log })
+
+    expect(result).toEqual({ relayed: 0, succeeded: 1, retried: 0, dead: 2 })
+    expect(log.mock.calls.slice(0, 2).map((c) => c[0])).toEqual([
+      JSON.stringify({ type: 'test.job', job_id: JOB_A, attempt: 5, outcome: 'crashed' }),
+      JSON.stringify({ type: 'test.job', job_id: JOB_B, attempt: 3, outcome: 'crashed' }),
+    ])
+    expect(log).toHaveBeenCalledTimes(3)
+    expect(ran).toEqual([JOB_C])
+    expect(q.named('job_fail')).toHaveLength(0)
+    expect(q.named('job_succeed').map((c) => c.args.p_msg_id)).toEqual([3])
+    expect(q.named('job_complete_step').map((c) => c.args.p_job_id)).toEqual([JOB_C])
+    expect(q.dbNames).toEqual(['jobs.worker', 'test.job'])
+  })
+
+  it('carries on after a claim that returned only crashed jobs', async () => {
+    const q = fakeQueue([[crashedRow(1, JOB_A)], [crashedRow(2, JOB_B)], row(3, JOB_C)])
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(handler([['x', () => ({})]])), policy: fast, log: vi.fn() })
+    expect(result).toEqual({ relayed: 0, succeeded: 1, retried: 0, dead: 2 })
+    expect(q.named('job_claim')).toHaveLength(4) // the last one is empty
+    expect(q.named('job_fail')).toHaveLength(0)
+  })
+
+  it('does not count crashed jobs towards maxJobs', async () => {
+    const q = fakeQueue([
+      [crashedRow(1, JOB_A), crashedRow(2, JOB_A), row(3, JOB_A)],
+      [crashedRow(4, JOB_A)],
+      row(5, JOB_B),
+      row(6, JOB_C),
+    ])
+    const result = await runWorker({
+      dbFor: q.dbFor,
+      registry: registryOf(handler([['x', () => ({})]])),
+      policy: fast,
+      maxJobs: 2,
+      log: vi.fn(),
+    })
+    expect(result).toEqual({ relayed: 0, succeeded: 2, retried: 0, dead: 3 })
+    expect(q.remaining()).toBe(1)
+  })
+
+  it.each<[string, Row]>([
+    ['nulls', { type: null, job_id: null, attempt: null }],
+    ['text of the wrong shape', { type: 'Private Text', job_id: 'private-text', attempt: 'private' }],
+    ['other JSON', { type: { private: 1 }, job_id: ['private'], attempt: 1.5 }],
+    ['a type that is too long', { type: 'a'.repeat(65), job_id: undefined, attempt: undefined }],
+  ])('logs a crashed job holding %s as nulls, and carries on', async (_label, overrides) => {
+    const q = fakeQueue([crashedRow(1, JOB_A, overrides), row(2, JOB_B)])
+    const log = vi.fn()
+    const result = await runWorker({ dbFor: q.dbFor, registry: registryOf(handler([['x', () => ({})]])), policy: fast, log })
+
+    expect(result).toEqual({ relayed: 0, succeeded: 1, retried: 0, dead: 1 })
+    expect(log.mock.calls[0]![0]).toBe(JSON.stringify({ type: null, job_id: null, attempt: null, outcome: 'crashed' }))
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/private|aaaa/i)
+    expect(q.named('job_fail')).toHaveLength(0)
+  })
+
+  it('stops claiming when the time budget is spent, even if every claim returns only crashed jobs', async () => {
+    let t = 1_000
+    const q = fakeQueue(Array.from({ length: 10 }, (_, i) => crashedRow(i + 1, JOB_A)))
+    const result = await runWorker({
+      dbFor: q.dbFor,
+      registry: new Map(),
+      policy: fast,
+      budgetMs: 45_000,
+      now: () => t,
+      log: () => { t += 20_000 },
+    })
+    expect(result).toEqual({ relayed: 0, succeeded: 0, retried: 0, dead: 3 })
+    expect(q.remaining()).toBe(7)
   })
 })
 

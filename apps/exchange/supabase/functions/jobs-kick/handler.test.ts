@@ -154,6 +154,26 @@ describe('handleKick: refuses without calling the worker', () => {
     expect(loggedText()).toContain('JOBS_WORKER_URL')
   })
 
+  it.each([
+    ['a query', `${WORKER_URL}?x=1`],
+    ['a bare ?', `${WORKER_URL}?`],
+    ['a fragment', `${WORKER_URL}#x`],
+    ['a bare #', `${WORKER_URL}#`],
+    ['a path prefix', 'https://worker.example.test/other/exchange/api/jobs/worker'],
+    ['a trailing slash', `${WORKER_URL}/`],
+    ['a user', 'https://someone@worker.example.test/exchange/api/jobs/worker'],
+    ['a user and password', 'https://someone:pass@worker.example.test/exchange/api/jobs/worker'],
+    ['empty user info', 'https://@worker.example.test/exchange/api/jobs/worker'],
+  ])('503 for a JOBS_WORKER_URL with %s, without logging it', async (_label, value) => {
+    const { fetchSpy, run } = setup({ ...ENV, JOBS_WORKER_URL: value })
+    const res = await run(await kickRequest())
+    expect(res.status).toBe(503)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(loggedText()).toContain('JOBS_WORKER_URL')
+    expect(loggedText()).not.toContain(value)
+    expect(loggedText()).not.toContain('worker.example.test')
+  })
+
   it('accepts another host as long as the scheme and the path are right', async () => {
     const { fetchSpy, run } = setup({ ...ENV, JOBS_WORKER_URL: 'https://other.example.test/exchange/api/jobs/worker' })
     expect((await run(await kickRequest())).status).toBe(200)

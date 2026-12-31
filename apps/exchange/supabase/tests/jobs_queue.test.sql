@@ -8,7 +8,7 @@
 -- the cron relay or other runs can't change the results. Everything rolls back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(106);
+select plan(118);
 
 delete from pgmq.q_jobs;
 delete from pgmq.q_jobs_dead;
@@ -47,9 +47,9 @@ grant select on c1 to service_role;
 reset role;
 
 select results_eq(
-  $$ select attempt, job_id, type, payload, event, completed_steps from c1 $$,
-  $$ select 1, (select job_id from made), 'test.echo'::text, '{"n":1}'::jsonb, null::jsonb, '{}'::jsonb $$,
-  'job_claim returns the job on attempt 1 with no event and no completed steps'
+  $$ select attempt, job_id, type, payload, event, completed_steps, crashed from c1 $$,
+  $$ select 1, (select job_id from made), 'test.echo'::text, '{"n":1}'::jsonb, null::jsonb, '{}'::jsonb, false $$,
+  'job_claim returns the job on attempt 1 with no event, no completed steps and not crashed'
 );
 select is(
   (select msg_id from c1), (select msg_id from pgmq.q_jobs),
@@ -225,7 +225,11 @@ select is((select attempt from public.job_claim(5, 30, 2)), 2, 'claim 2: attempt
 reset role;
 select pgmq.set_vt('jobs', (select msg_id from pgmq.q_jobs), 0);
 set local role service_role;
-select is((select count(*) from public.job_claim(5, 30, 2)), 0::bigint, 'claim 3 returns nothing: the job was read more than 2 times');
+select results_eq(
+  $$ select attempt, job_id, type, payload, event, completed_steps, crashed from public.job_claim(5, 30, 2) $$,
+  $$ select 2, (select job_id from crash), 'test.crash'::text, null::jsonb, null::jsonb, '{}'::jsonb, true $$,
+  'claim 3 returns the job marked crashed: it was read more than 2 times'
+);
 reset role;
 
 select is((select count(*) from pgmq.q_jobs), 0::bigint, 'the crashed job left the jobs queue');
@@ -244,12 +248,17 @@ select is(
 delete from pgmq.q_jobs;
 delete from pgmq.q_jobs_dead;
 set local role service_role;
-select public.job_enqueue('test.clamp_max_low');
+create temp table low as select public.job_enqueue('test.clamp_max_low') as job_id;
+grant select on low to service_role;
 select is((select attempt from public.job_claim(5, 30, 0)), 1, 'max attempts 0 is raised to 1: attempt 1 still runs');
 reset role;
 select pgmq.set_vt('jobs', (select msg_id from pgmq.q_jobs), 0);
 set local role service_role;
-select is((select count(*) from public.job_claim(5, 30, 0)), 0::bigint, 'max attempts 0 is raised to 1: attempt 2 is dead-lettered');
+select results_eq(
+  $$ select attempt, job_id, type, payload, event, completed_steps, crashed from public.job_claim(5, 30, 0) $$,
+  $$ select 1, (select job_id from low), 'test.clamp_max_low'::text, null::jsonb, null::jsonb, '{}'::jsonb, true $$,
+  'max attempts 0 is raised to 1: attempt 2 is dead-lettered and returned as crashed'
+);
 reset role;
 select is(
   (select message ->> 'error' from pgmq.q_jobs_dead), 'worker did not finish after 1 attempts',
@@ -259,15 +268,180 @@ select is(
 delete from pgmq.q_jobs;
 delete from pgmq.q_jobs_dead;
 set local role service_role;
-select public.job_enqueue('test.clamp_max_high');
+create temp table high as select public.job_enqueue('test.clamp_max_high') as job_id;
+grant select on high to service_role;
 reset role;
 update pgmq.q_jobs set read_ct = 10;
 set local role service_role;
-select is((select count(*) from public.job_claim(5, 30, 100)), 0::bigint, 'max attempts 100 is cut to 10: the 11th read is dead-lettered');
+select results_eq(
+  $$ select attempt, job_id, type, payload, event, completed_steps, crashed from public.job_claim(5, 30, 100) $$,
+  $$ select 10, (select job_id from high), 'test.clamp_max_high'::text, null::jsonb, null::jsonb, '{}'::jsonb, true $$,
+  'max attempts 100 is cut to 10: the 11th read is dead-lettered'
+);
 reset role;
 select is(
   (select message ->> 'error' from pgmq.q_jobs_dead), 'worker did not finish after 10 attempts',
   'the message names the clamped limit (10)'
+);
+
+-- ---------------------------------------------------------------------------
+-- Crashed jobs ahead of healthy ones
+-- ---------------------------------------------------------------------------
+-- A read count of 5 with 5 attempts allowed: the next read is one too many.
+-- WITH ORDINALITY keeps the order the rows were returned in.
+
+delete from pgmq.q_jobs;
+delete from pgmq.q_jobs_dead;
+set local role service_role;
+create temp table ahead as select n, public.job_enqueue('test.gone') as job_id from generate_series(1, 3) as n;
+create temp table behind as select public.job_enqueue('test.alive', '{"a":1}') as job_id;
+select public.job_complete_step((select job_id from ahead where n = 1), 'load', '{"rows":1}');
+grant select on ahead, behind to service_role;
+reset role;
+update pgmq.q_jobs set read_ct = 5 where message ->> 'type' = 'test.gone';
+set local role service_role;
+create temp table mixed as select * from public.job_claim(1, 30, 5) with ordinality;
+grant select on mixed to service_role;
+reset role;
+select results_eq(
+  $$ select job_id, type, attempt, payload, event, completed_steps, crashed from mixed order by ordinality $$,
+  $$ select job_id, 'test.gone'::text, 5, null::jsonb, null::jsonb, '{}'::jsonb, true from ahead
+     union all
+     select job_id, 'test.alive'::text, 1, '{"a":1}'::jsonb, null::jsonb, '{}'::jsonb, false from behind $$,
+  'one claim with a limit of 1 returns every crashed job ahead, marked, and then the healthy one'
+);
+
+-- One call reads at most 100 messages.
+delete from pgmq.q_jobs;
+delete from pgmq.q_jobs_dead;
+set local role service_role;
+select count(public.job_enqueue('test.gone')) as n from generate_series(1, 105) \gset
+create temp table last_in_line as select public.job_enqueue('test.alive') as job_id;
+grant select on last_in_line to service_role;
+reset role;
+update pgmq.q_jobs set read_ct = 5 where message ->> 'type' = 'test.gone';
+set local role service_role;
+create temp table first_call as select * from public.job_claim(1, 30, 5);
+grant select on first_call to service_role;
+reset role;
+select results_eq(
+  $$ select count(*), count(*) filter (where crashed) from first_call $$,
+  $$ values (100::bigint, 100::bigint) $$,
+  'a claim stops after 100 messages, here all of them crashed'
+);
+select results_eq(
+  $$ select message ->> 'type', read_ct, vt <= clock_timestamp(), count(*) from pgmq.q_jobs group by 1, 2, 3 order by 1 $$,
+  $$ values ('test.alive'::text, 0, true, 1::bigint), ('test.gone'::text, 5, true, 5::bigint) $$,
+  'and leaves the other six unread and still due'
+);
+set local role service_role;
+create temp table second_call as select * from public.job_claim(1, 30, 5) with ordinality;
+grant select on second_call to service_role;
+reset role;
+select results_eq(
+  $$ select type, crashed from second_call order by ordinality $$,
+  $$ select 'test.gone'::text, true from generate_series(1, 5)
+     union all select 'test.alive'::text, false $$,
+  'the next claim returns the last five crashed jobs and then the healthy one'
+);
+
+-- A limit that doesn't divide 100: the last read is cut to what is left of the 100.
+delete from pgmq.q_jobs;
+delete from pgmq.q_jobs_dead;
+set local role service_role;
+select count(public.job_enqueue('test.gone')) as n from generate_series(1, 130) \gset
+reset role;
+update pgmq.q_jobs set read_ct = 5;
+set local role service_role;
+create temp table odd_cap as select * from public.job_claim(30, 30, 5);
+grant select on odd_cap to service_role;
+reset role;
+select results_eq(
+  $$ select count(*), count(*) filter (where crashed) from odd_cap $$,
+  $$ values (100::bigint, 100::bigint) $$,
+  'with a limit of 30 a claim still stops at exactly 100 messages'
+);
+select results_eq(
+  $$ select read_ct, vt <= clock_timestamp(), count(*) from pgmq.q_jobs group by 1, 2 $$,
+  $$ values (5, true, 30::bigint) $$,
+  'and leaves the other thirty unread and still due'
+);
+
+-- A limit above 1: crashed rows don't use it up, no healthy job is read without
+-- being returned, and a crashed row carries nothing over from the row before it.
+-- Healthy job 1 comes first, with a payload, an event and a checkpoint, then the
+-- crashed job 2.
+delete from pgmq.q_jobs;
+delete from pgmq.q_jobs_dead;
+create temp table six as
+  select n, app.new_id('job') as job_id,
+         case when n = 2 then 'test.gone' else 'test.alive' end as type,
+         jsonb_build_object('n', n) as payload,
+         jsonb_build_object('id', 'evt_' || n, 'type', 'test.happened') as event
+  from generate_series(1, 6) as n;
+select pgmq.send('jobs', jsonb_build_object('v', 1, 'job_id', job_id, 'type', type, 'payload', payload, 'event', event))
+from six order by n;
+update pgmq.q_jobs set read_ct = 5 where message ->> 'type' = 'test.gone';
+grant select on six to service_role;
+set local role service_role;
+select public.job_complete_step((select job_id from six where n = 1), 'load', '{"rows":1}');
+create temp table three as select * from public.job_claim(3, 30, 5) with ordinality;
+grant select on three to service_role;
+reset role;
+-- The order asserted is msg_id order. pgmq.read's UPDATE ... RETURNING does not
+-- formally promise it, but the crashed row has to follow a healthy one here.
+select results_eq(
+  $$ select job_id, crashed, payload, event, completed_steps from three order by ordinality $$,
+  $$ select job_id, n = 2,
+            case when n <> 2 then payload end,
+            case when n <> 2 then event end,
+            case when n = 1 then '{"load":{"rows":1}}'::jsonb else '{}'::jsonb end
+     from six where n <= 4 order by n $$,
+  'a limit of 3 returns healthy jobs 1, 3 and 4 with their own data, and the crashed job 2 between them with none'
+);
+select results_eq(
+  $$ select message ->> 'job_id', read_ct, vt <= clock_timestamp() from pgmq.q_jobs
+     where msg_id not in (select msg_id from three) order by msg_id $$,
+  $$ select job_id, 0, true from six where n > 4 order by n $$,
+  'healthy jobs 5 and 6, beyond the limit, were not read and are still due'
+);
+
+-- Used-up messages that aren't shaped like a job don't stop the claim.
+delete from pgmq.q_jobs;
+delete from pgmq.q_jobs_dead;
+delete from pgmq.a_jobs;
+select pgmq.send('jobs', null::jsonb);
+select pgmq.send('jobs', '"text"'::jsonb);
+select pgmq.send('jobs', '[1]'::jsonb);
+select pgmq.send('jobs', '{"type":"test.no_job_id"}'::jsonb);
+update pgmq.q_jobs set read_ct = 5;
+set local role service_role;
+create temp table after_bad as select public.job_enqueue('test.alive') as job_id;
+grant select on after_bad to service_role;
+select lives_ok(
+  $$ create temp table bad as select * from public.job_claim(1, 30, 5) with ordinality $$,
+  'used-up messages that are not shaped like a job do not raise'
+);
+grant select on bad to service_role;
+reset role;
+select results_eq(
+  $$ select job_id, type, attempt, payload, event, completed_steps, crashed from bad order by ordinality $$,
+  $$ select null::text, t.type, 5, null::jsonb, null::jsonb, '{}'::jsonb, true
+     from unnest(array[null, null, null, 'test.no_job_id']) as t(type)
+     union all
+     select job_id, 'test.alive'::text, 1, '{}'::jsonb, null::jsonb, '{}'::jsonb, false from after_bad $$,
+  'each is returned as crashed, and the healthy job behind them is returned too'
+);
+select results_eq(
+  $$ select message -> 'job', message ->> 'reason' from pgmq.q_jobs_dead order by msg_id $$,
+  $$ values ('null'::jsonb, 'crashed'::text), ('"text"', 'crashed'), ('[1]', 'crashed'),
+            ('{"type":"test.no_job_id"}', 'crashed') $$,
+  'each is dead-lettered as crashed, as it was'
+);
+select results_eq(
+  $$ select (select count(*) from pgmq.q_jobs), (select count(*) from pgmq.a_jobs) $$,
+  $$ values (1::bigint, 4::bigint) $$,
+  'and archived, leaving only the healthy job on the queue'
 );
 
 -- ---------------------------------------------------------------------------

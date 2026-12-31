@@ -39,10 +39,11 @@ export type JobContext = {
  * One step of a job. It may run twice if the worker dies after its side effect
  * and before its checkpoint, so a step with side effects must be safe to
  * repeat (supabase/README.md, "Step idempotency"). Its output is stored as the
- * checkpoint: a JSON object, up to 64 KiB.
+ * checkpoint: a JSON object, up to 64 KiB. Returning anything but an object
+ * dead-letters the job.
  */
 export type JobStep = {
-  /** ^[a-z][a-z0-9_]{0,62}$, like the checkpoint column. */
+  /** ^[a-z][a-z0-9_]{0,62}$, like the checkpoint column. Unique within the handler. */
   name: string
   run(ctx: JobContext): Promise<Record<string, unknown>>
 }
