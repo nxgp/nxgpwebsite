@@ -459,6 +459,17 @@
     // },
   },
 
+  "functions": {
+    "jobs-kick": {
+      // JWT verification is off on purpose. The database calls this function
+      // through pg_net, and it can't hold a JWT safely: pg_net's request queue
+      // is readable by every login role. The function checks its own HMAC
+      // signature (supabase/functions/jobs-kick/handler.ts) and refuses
+      // anything unsigned, expired or tampered with before it calls anything.
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

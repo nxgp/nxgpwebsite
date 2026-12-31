@@ -6,3 +6,6 @@
 .env.keys
 .env.local
 .env.*.local
+
+# Local secrets for `supabase functions serve` (see functions/.env.example)
+functions/.env

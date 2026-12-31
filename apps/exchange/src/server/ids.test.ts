@@ -13,6 +13,11 @@ describe('prefixed ids', () => {
     expect(isId('evt', 'aud_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(false)
   })
 
+  it('accepts job ids', () => {
+    expect(isId('job', 'job_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(true)
+    expect(isId('job', 'evt_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(false)
+  })
+
   it('accepts user account type ids', () => {
     expect(isId('uat', 'uat_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(true)
     expect(isId('usr', 'uat_01JF6Y8X2K9Q4M7V3T5R1N0P8W')).toBe(false)
@@ -42,6 +47,7 @@ describe('prefixed ids', () => {
       membership: 'mem',
       auditEntry: 'aud',
       domainEvent: 'evt',
+      job: 'job',
       userAccountType: 'uat',
     })
   })

@@ -11,6 +11,7 @@ export const ID_PREFIXES = {
   membership: 'mem',
   auditEntry: 'aud',
   domainEvent: 'evt',
+  job: 'job',
   userAccountType: 'uat',
 } as const
 
@@ -22,6 +23,7 @@ export type OrganizationId = PrefixedId<'org'>
 export type MembershipId = PrefixedId<'mem'>
 export type AuditEntryId = PrefixedId<'aud'>
 export type DomainEventId = PrefixedId<'evt'>
+export type JobId = PrefixedId<'job'>
 export type UserAccountTypeId = PrefixedId<'uat'>
 
 // 26 Crockford base32 characters: digits and capitals without I, L, O, U.

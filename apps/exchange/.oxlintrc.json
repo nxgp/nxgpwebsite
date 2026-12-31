@@ -11,6 +11,18 @@
           {
             "group": ["@supabase/*"],
             "message": "Database access lives in src/server/. Call a service in src/server/services instead."
+          },
+          {
+            "group": ["@/server/db/admin", "@/server/db/admin.*", "**/server/db/admin", "**/server/db/admin.*", "**/db/admin", "**/db/admin.*"],
+            "message": "The secret-key client is for the jobs module only (src/server/jobs). Use createServerSupabase() and a service."
+          },
+          {
+            "group": ["@/server/jobs", "@/server/jobs/**", "**/server/jobs", "**/server/jobs/**"],
+            "message": "The jobs module is reached only from src/app/api/jobs. Start a job by writing a domain event."
+          },
+          {
+            "group": ["@/app/api/jobs/**", "**/api/jobs/**"],
+            "message": "The jobs route files are not imported: they re-export the jobs module."
           }
         ]
       }
@@ -18,7 +30,55 @@
   },
   "overrides": [
     {
+      // Inside src/server the @supabase/* rule is off, but the two boundaries
+      // (the secret-key client, and the jobs module that holds it) still apply.
       "files": ["src/server/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/server/db/admin", "@/server/db/admin.*", "**/server/db/admin", "**/server/db/admin.*", "**/db/admin", "**/db/admin.*", "./admin", "./admin.*"],
+                "message": "The secret-key client is for the jobs module only (src/server/jobs). Use createServerSupabase() and a service."
+              },
+              {
+                "group": ["@/server/jobs", "@/server/jobs/**", "**/server/jobs", "**/server/jobs/**", "**/jobs", "**/jobs/*"],
+                "message": "The jobs module is reached only from src/app/api/jobs. Start a job by writing a domain event."
+              },
+              {
+                "group": ["@/app/api/jobs/**", "**/api/jobs/**"],
+                "message": "The jobs route files are not imported: they re-export the jobs module."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The worker route may import the jobs module, but still not the secret-key client or @supabase/*.
+      "files": ["src/app/api/jobs/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@supabase/*"],
+                "message": "Database access lives in src/server/. Call a service in src/server/services instead."
+              },
+              {
+                "group": ["@/server/db/admin", "@/server/db/admin.*", "**/server/db/admin", "**/server/db/admin.*", "**/db/admin", "**/db/admin.*"],
+                "message": "The secret-key client is for the jobs module only (src/server/jobs). Use createServerSupabase() and a service."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      // The jobs module owns the secret-key client; its own test may import it too.
+      "files": ["src/server/jobs/**", "src/server/db/admin.test.ts"],
       "rules": { "no-restricted-imports": "off" }
     }
   ]

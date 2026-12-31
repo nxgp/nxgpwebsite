@@ -142,6 +142,26 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"job_claim":
+{ Args: { "p_limit"?: number,"p_max_attempts"?: number,"p_visibility_seconds"?: number }; Returns: {
+              "attempt": number,"completed_steps": Json,"crashed": boolean,"event": Json,"job_id": string,"msg_id": number,"payload": Json,"type": string
+            }[]
+                           },
+"job_complete_step":
+{ Args: { "p_job_id": string,"p_output"?: Json,"p_step": string }; Returns: undefined
+                           },
+"job_enqueue":
+{ Args: { "p_delay_seconds"?: number,"p_payload"?: Json,"p_type": string }; Returns: string
+                           },
+"job_fail":
+{ Args: { "p_error": string,"p_give_up"?: boolean,"p_msg_id": number,"p_reason"?: string,"p_retry_in_seconds": number }; Returns: string
+                           },
+"job_relay_outbox":
+{ Args: { "p_limit"?: number }; Returns: number
+                           },
+"job_succeed":
+{ Args: { "p_msg_id": number }; Returns: undefined
+                           },
 "rename_organization":
 { Args: { "p_name": string,"p_org": string }; Returns: {
               "created_at": string,
