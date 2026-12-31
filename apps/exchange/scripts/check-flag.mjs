@@ -12,6 +12,8 @@
  *               200 with its skip link, main region, nav and Ask Scout, without
  *               the public entry points; an unknown shell page answers 404.
  *               /exchange/talent (NXGP-40) serves its sample list, and filters by URL.
+ *               Each card links to a profile (NXGP-36) without the search or filters; a
+ *               profile answers 200, and an unknown one is a real 404.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -33,6 +35,7 @@ const OFF_PATHS = [
   ['GET', '/exchange?x=1'],
   ['GET', '/exchange/talent'],
   ['GET', '/exchange/talent/abc/edit'],
+  ['GET', '/exchange/talent/ilse-varnholt'],
   ['GET', '/exchange/sign-in'],
   ['GET', '/exchange/shells/client'],
   ['GET', '/exchange/shells/developer/opportunities'],
@@ -160,6 +163,36 @@ await withServer('true', async (base) => {
   check(cards(filtered) > 0 && cards(filtered) < cards(list), 'flag on: a filtered talent URL does not give fewer cards')
   check(!list.includes('>Apply as a developer</a>'), 'flag on: talent shows the public entry points')
   check(talent.headers.get('x-robots-tag') === 'noindex, nofollow', 'flag on: talent is missing X-Robots-Tag')
+
+  // The profile (NXGP-36).
+  const profile = await fetch(base + '/exchange/talent/ilse-varnholt', { redirect: 'manual' })
+  const page = await profile.text()
+  check(profile.status === 200, `flag on: GET a profile returned ${profile.status}, want 200`)
+  check(page.includes('Ilse Varnholt</h1>'), 'flag on: profile has no name')
+  check(page.includes('Sample data.'), 'flag on: profile has no sample data notice')
+  check(page.includes('>Skip to content</a>') && page.includes('<main id="content"'), 'flag on: profile has no skip link or main')
+  check(profile.headers.get('x-robots-tag') === 'noindex, nofollow', 'flag on: profile is missing X-Robots-Tag')
+
+  // A card's link carries the handle and nothing from the search or filters.
+  const searched = await (await fetch(base + '/exchange/talent?q=react+budget&max=200')).text()
+  const links = [...searched.matchAll(/<h2[^>]*><a [^>]*href="([^"]*)"/g)].map((m) => m[1])
+  check(links.length > 0, 'flag on: the talent cards have no profile links')
+  check(
+    links.every((href) => /^\/exchange\/talent\/[a-z0-9-]+$/.test(href)),
+    `flag on: a card link is not a bare profile path: ${links.join(' ')}`,
+  )
+
+  for (const p of ['/exchange/talent/nobody-here', '/exchange/talent/abc/edit']) {
+    const missing = await fetch(base + p, { redirect: 'manual' })
+    const html = await missing.text()
+    check(missing.status === 404, `flag on: GET ${p} returned ${missing.status}, want 404`)
+    check(missing.headers.get('x-robots-tag') === 'noindex, nofollow', `flag on: GET ${p} is missing X-Robots-Tag`)
+    if (p.endsWith('nobody-here')) {
+      // Next answers notFound() with an empty shell and the page as data, which the browser draws.
+      check(html.includes("This profile isn't available"), `flag on: GET ${p} does not say the profile isn't available`)
+      check(html.includes('<title>Profile not available · Nx Exchange</title>'), `flag on: GET ${p} has the wrong title`)
+    }
+  }
 })
 
 if (failures.length) {
@@ -167,5 +200,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points, ${SHELLS.length} shell pages and the talent list`,
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points, ${SHELLS.length} shell pages, the talent list and a profile`,
 )

@@ -13,6 +13,7 @@ const mentioned = (id: SkillId): TalentSkill => ({ id, evidence: null })
 
 function sample(
   id: string,
+  handle: string,
   name: string,
   headline: string,
   tier: 'certified' | 'core',
@@ -29,6 +30,7 @@ function sample(
 ): SampleProfile {
   return {
     id,
+    handle,
     name,
     headline,
     tier,
@@ -48,7 +50,7 @@ function sample(
 
 export const SAMPLE_PROFILES: readonly SampleProfile[] = [
   sample(
-    'sample-01', 'Ilse Varnholt', 'Mobile developer for healthcare apps in React Native and Expo',
+    'sample-01', 'ilse-varnholt', 'Ilse Varnholt', 'Mobile developer for healthcare apps in React Native and Expo',
     'certified', 'mobile', 93, 0, 30, 'America/Chicago', 'Madison', [9, 17],
     [
       verified('react-native', 'Mobile practical task'),
@@ -60,7 +62,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Patient scheduling app released on both app stores', 'Mobile accessibility audit'],
   ),
   sample(
-    'sample-02', 'Teodor Quillan', 'Native and cross-platform apps for field teams',
+    'sample-02', 'teodor-quillan', 'Teodor Quillan', 'Native and cross-platform apps for field teams',
     'core', 'mobile', 108, 12, 40, 'Europe/London', 'Leeds', [10, 18],
     [
       verified('swift', 'Mobile practical task'),
@@ -72,7 +74,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Offline-first inspection app', 'Push notification redesign'],
   ),
   sample(
-    'sample-03', 'Nadia Ferrowind', 'Full-stack product developer for booking and billing tools',
+    'sample-03', 'nadia-ferrowind', 'Nadia Ferrowind', 'Full-stack product developer for booking and billing tools',
     'certified', 'full-stack', 79, 6, 35, 'America/Sao_Paulo', 'Curitiba', [9, 17],
     [
       verified('react', 'Full-stack practical task'),
@@ -85,7 +87,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Self-serve billing portal', 'Design system rollout'],
   ),
   sample(
-    'sample-04', 'Kofi Abernale', 'Product developer who turns prototypes into dependable services',
+    'sample-04', 'kofi-abernale', 'Kofi Abernale', 'Product developer who turns prototypes into dependable services',
     'core', 'full-stack', 121, 0, 20, 'Africa/Accra', 'Kumasi', [12, 20],
     [
       verified('typescript', 'Full-stack practical task'),
@@ -97,7 +99,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Payments reconciliation service', 'Led a move from a monolith to services'],
   ),
   sample(
-    'sample-05', 'Priyanka Solberg', 'Agent developer building tool-calling assistants with evals',
+    'sample-05', 'priyanka-solberg', 'Priyanka Solberg', 'Agent developer building tool-calling assistants with evals',
     'core', 'agent', 134, 20, 25, 'Asia/Kolkata', 'Pune', [13, 21],
     [
       verified('llm-agents', 'Agent practical task'),
@@ -109,7 +111,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Support triage assistant with human sign-off', 'Internal tool server for an operations team'],
   ),
   sample(
-    'sample-06', 'Bram Ostrowe', 'Agent workflows that hand off cleanly to people',
+    'sample-06', 'bram-ostrowe', 'Bram Ostrowe', 'Agent workflows that hand off cleanly to people',
     'certified', 'agent', 97, 3, 40, 'Europe/Berlin', 'Leipzig', [12, 20],
     [
       verified('typescript', 'Agent practical task'),
@@ -121,7 +123,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Document intake workflow for an insurer'],
   ),
   sample(
-    'sample-07', 'Yusra Halloway', 'Search and retrieval over messy company knowledge',
+    'sample-07', 'yusra-halloway', 'Yusra Halloway', 'Search and retrieval over messy company knowledge',
     'core', 'retrieval', 118, 0, 30, 'America/New_York', 'Pittsburgh', [8, 16],
     [
       verified('rag', 'Retrieval practical task'),
@@ -133,7 +135,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Policy search assistant with cited answers', 'Healthcare records indexing project'],
   ),
   sample(
-    'sample-08', 'Mateo Ruhlander', 'Knowledge bases and answer quality measurement',
+    'sample-08', 'mateo-ruhlander', 'Mateo Ruhlander', 'Knowledge bases and answer quality measurement',
     'certified', 'retrieval', 86, 24, 20, 'America/Los_Angeles', 'Sacramento', [9, 17],
     [
       verified('evals', 'Retrieval practical task'),
@@ -145,7 +147,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Relevance test suite for a help center'],
   ),
   sample(
-    'sample-09', 'Anouk Zielinski', 'Data pipelines and warehouse modeling',
+    'sample-09', 'anouk-zielinski', 'Anouk Zielinski', 'Data pipelines and warehouse modeling',
     'certified', 'data', 91, 45, 40, 'Europe/Warsaw', 'Gdansk', [9, 17],
     [
       verified('data-pipelines', 'Data practical task'),
@@ -157,7 +159,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Warehouse migration with no reporting downtime'],
   ),
   sample(
-    'sample-10', 'Dmitri Castellane', 'Platform work: clusters, delivery pipelines and on-call hygiene',
+    'sample-10', 'dmitri-castellane', 'Dmitri Castellane', 'Platform work: clusters, delivery pipelines and on-call hygiene',
     'core', 'platform', 126, 9, 30, 'Australia/Adelaide', 'Adelaide', [8, 16],
     [
       verified('kubernetes', 'Platform practical task'),
@@ -169,7 +171,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['Certified Kubernetes Administrator', 'Zero-downtime release pipeline'],
   ),
   sample(
-    'sample-11', 'Renske Oduya', 'DevOps for small teams that ship often',
+    'sample-11', 'renske-oduya', 'Renske Oduya', 'DevOps for small teams that ship often',
     'certified', 'platform', 74, 0, 15, 'America/Toronto', 'Ottawa', [13, 21],
     [
       verified('ci-cd', 'Platform practical task'),
@@ -181,7 +183,7 @@ export const SAMPLE_PROFILES: readonly SampleProfile[] = [
     ['AWS Certified Developer'],
   ),
   sample(
-    'sample-12', 'Lucan Meridew', 'Test automation for web and mobile releases',
+    'sample-12', 'lucan-meridew', 'Lucan Meridew', 'Test automation for web and mobile releases',
     'certified', 'qa', 68, 16, 35, 'Asia/Manila', 'Pasig', [17, 1],
     [
       verified('playwright', 'QA practical task'),

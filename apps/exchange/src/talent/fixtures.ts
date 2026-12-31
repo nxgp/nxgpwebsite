@@ -10,6 +10,7 @@ export const query = (patch: Partial<TalentQuery> = {}): TalentQuery => ({ ...EM
 export function profile(id: string, patch: Partial<TalentProfile> = {}): TalentProfile {
   return {
     id,
+    handle: `person-${id}`,
     name: `Person ${id}`,
     headline: 'Builds software',
     tier: 'certified',

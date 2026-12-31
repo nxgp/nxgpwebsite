@@ -1,12 +1,13 @@
 import { PageHeader } from '@nxgp/ui/layout/PageHeader'
 import { Notice } from '@nxgp/ui/states/Notice'
 import type { Metadata } from 'next'
-import { ShellPage } from '../../../shells/ShellPage'
-import { dayFrom, searchNotes } from '../../../talent/search'
-import { parseQuery, type RawParams } from '../../../talent/query'
-import { getTalentSource, nextStep } from '../../../talent/source'
-import { TalentControls } from '../../../talent/TalentControls'
-import { TalentResults } from '../../../talent/TalentResults'
+import { ShellPage } from '../../../../shells/ShellPage'
+import { dayFrom, searchNotes } from '../../../../talent/search'
+import { parseQuery, talentPath, type RawParams } from '../../../../talent/query'
+import { getTalentSource, nextStep } from '../../../../talent/source'
+import { RememberList } from '../../../../talent/BackToTalent'
+import { TalentControls } from '../../../../talent/TalentControls'
+import { TalentResults } from '../../../../talent/TalentResults'
 
 export const metadata: Metadata = { title: 'Talent · Nx Exchange' }
 
@@ -20,6 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Raw
   return (
     <div className="mx-auto max-w-340">
       <ShellPage kind="client" header={<PageHeader title="Vetted contract developers" />}>
+        <RememberList path={talentPath(query)} />
         <Notice tone="info">Sample data. These people and their rates are invented to show how the list works.</Notice>
         <TalentControls query={query} total={total} notes={searchNotes(query.q)}>
           <TalentResults

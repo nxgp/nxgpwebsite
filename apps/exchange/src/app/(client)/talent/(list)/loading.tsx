@@ -1,5 +1,5 @@
-import { ShellPage } from '../../../shells/ShellPage'
-import { ShellLoading } from '../../../shells/ShellStates'
+import { ShellPage } from '../../../../shells/ShellPage'
+import { ShellLoading } from '../../../../shells/ShellStates'
 
 export default function Loading() {
   return (

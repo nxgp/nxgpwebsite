@@ -1,18 +1,74 @@
 import 'server-only'
 import { EMPTY_QUERY, canClear, clearFilters } from './query'
 import { SAMPLE_PROFILES, type SampleProfile } from './sample-data'
-import { dayFrom, parseKeywords, searchTalent } from './search'
-import type { TalentProfile, TalentQuery, TalentSource } from './types'
+import { SAMPLE_DETAILS, type SampleCredential, type SampleDetail } from './sample-details'
+import { dayFrom, isListed, parseKeywords, searchTalent } from './search'
+import type { ProfileCredential, TalentProfile, TalentQuery, TalentSource } from './types'
 
-/** A source over a list of sample profiles. Their start dates are resolved against `now`. */
-export function createSampleSource(profiles: readonly SampleProfile[]): TalentSource {
+/** Twelve calendar months on; Feb 29 goes to Feb 28. */
+function yearAfter(date: string): string {
+  const [year, month, day] = date.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate()
+  return new Date(Date.UTC(year + 1, month - 1, Math.min(day, lastDay))).toISOString().slice(0, 10)
+}
+
+function resolveCredential({ issuedDaysAgo, ...credential }: SampleCredential, now: Date): ProfileCredential {
+  const issuedAt = dayFrom(now, -issuedDaysAgo)
+  return { ...credential, issuedAt, expiresAt: yearAfter(issuedAt) }
+}
+
+/**
+ * Only live evidence counts. A credential expires on its expiry day; a verified skill left with
+ * no live assessment is only mentioned, and a tool badge with no live badge credential is gone.
+ * The list must apply this same rule when the database source arrives (follow-up on NXGP-36).
+ */
+export function applyLiveEvidence(
+  profile: TalentProfile,
+  credentials: ProfileCredential[],
+  today: string,
+): { profile: TalentProfile; credentials: ProfileCredential[] } {
+  const live = credentials.filter((c) => c.expiresAt > today)
+  const assessed = new Set(live.filter((c) => c.kind === 'assessment').map((c) => c.title))
+  const badged = new Set(live.filter((c) => c.kind === 'badge').map((c) => c.badge))
+  return {
+    profile: {
+      ...profile,
+      skills: profile.skills.map((s) => (s.evidence === null || assessed.has(s.evidence) ? s : { ...s, evidence: null })),
+      toolBadges: profile.toolBadges.filter((id) => badged.has(id)),
+    },
+    credentials: live,
+  }
+}
+
+/** A source over a list of sample profiles. Their dates are resolved against `now`. */
+export function createSampleSource(
+  profiles: readonly SampleProfile[],
+  details: Readonly<Record<string, SampleDetail>> = SAMPLE_DETAILS,
+): TalentSource {
+  const resolve = ({ availability, ...profile }: SampleProfile, now: Date): TalentProfile => ({
+    ...profile,
+    availability: { hoursPerWeek: availability.hoursPerWeek, from: dayFrom(now, availability.inDays) },
+  })
   return {
     async search(query, now) {
-      const resolved: TalentProfile[] = profiles.map(({ availability, ...profile }) => ({
-        ...profile,
-        availability: { hoursPerWeek: availability.hoursPerWeek, from: dayFrom(now, availability.inDays) },
-      }))
-      return searchTalent(resolved, query, now)
+      return searchTalent(
+        profiles.map((p) => resolve(p, now)),
+        query,
+        now,
+      )
+    },
+    async profile(handle, now) {
+      const found = profiles.find((p) => p.handle === handle)
+      if (!found) return null
+      const profile = resolve(found, now)
+      if (!isListed(profile)) return null
+      const detail = details[profile.handle]
+      const credentials = (detail?.credentials ?? []).map((c) => resolveCredential(c, now))
+      return {
+        ...applyLiveEvidence(profile, credentials, dayFrom(now)),
+        work: detail?.work ?? [],
+        otherCredentials: detail?.otherCredentials ?? [],
+      }
     },
   }
 }
