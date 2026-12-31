@@ -14,7 +14,10 @@ import { ShellBrand } from './ShellBrand'
  * below that layout.
  */
 function SidebarShell({ kind, children }: { kind: 'developer' | 'ops'; children: ReactNode }) {
-  const page = findPage(kind, useSelectedLayoutSegment())
+  const segment = useSelectedLayoutSegment()
+  // A page below the first item, such as vetting/[record], keeps that item current.
+  const first = SHELLS[kind].items[0]
+  const page = segment === first.slug ? first : findPage(kind, segment)
   return (
     <div className="min-h-dvh bg-bg lg:flex">
       <AppSidebar

@@ -36,6 +36,7 @@ const OFF_PATHS = [
   ['GET', '/exchange/shells/client'],
   ['GET', '/exchange/shells/developer/opportunities'],
   ['GET', '/exchange/shells/ops?state=error'],
+  ['GET', '/exchange/shells/ops/vetting/app-101'],
   ['GET', '/exchange/api/health'],
   ['POST', '/exchange/api/briefs'],
 ]
@@ -145,6 +146,27 @@ await withServer('true', async (base) => {
     const missing = await fetch(base + p, { redirect: 'manual' })
     await missing.text()
     check(missing.status === 404, `flag on: GET ${p} returned ${missing.status}, want 404`)
+  }
+
+  // The Nx Ops review queue (NXGP-22): the sample list, a record, and pages that don't exist.
+  const list = await (await fetch(base + '/exchange/shells/ops', { redirect: 'manual' })).text()
+  check(list.includes('Sample data.'), 'flag on: the ops list has no sample data notice')
+  check(list.includes('href="/exchange/shells/ops/vetting/app-101"'), 'flag on: the ops list has no link to a record')
+
+  const record = await fetch(base + '/exchange/shells/ops/vetting/app-101', { redirect: 'manual' })
+  const detail = await record.text()
+  check(record.status === 200, `flag on: a record returned ${record.status}, want 200`)
+  check(/<h1[^>]*>Ottoline Brackenmoor<\/h1>/.test(detail), 'flag on: a record has no name in its h1')
+  check(detail.includes('Sample data.'), 'flag on: a record has no sample data notice')
+  check(detail.includes('>Skip to content</a>'), 'flag on: a record has no skip link')
+  check(detail.includes('<main id="content" tabindex="-1"'), 'flag on: a record has no main#content')
+  check(record.headers.get('x-robots-tag') === 'noindex, nofollow', 'flag on: a record is missing X-Robots-Tag')
+
+  for (const p of ['/exchange/shells/ops/vetting/nope', '/exchange/shells/ops/vetting', '/exchange/shells/ops/vetting/app-101/x']) {
+    const missing = await fetch(base + p, { redirect: 'manual' })
+    await missing.text()
+    check(missing.status === 404, `flag on: GET ${p} returned ${missing.status}, want 404`)
+    check(missing.headers.get('x-robots-tag') === 'noindex, nofollow', `flag on: GET ${p} is missing X-Robots-Tag`)
   }
 })
 

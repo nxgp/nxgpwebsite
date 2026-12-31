@@ -67,3 +67,12 @@ describe('OpsShell', () => {
     expect(renderToStaticMarkup(<OpsShell>x</OpsShell>)).toMatch(/>Nx Exchange<\/a><span class="label-app text-peri">Nx Ops<\/span>/)
   })
 })
+
+describe('a page below the first item', () => {
+  it.each(shells)('$name keeps $first current', ({ Shell, first }) => {
+    segment.value = first.toLowerCase()
+    const html = renderToStaticMarkup(<Shell>x</Shell>)
+    expect(html).toMatch(new RegExp(`aria-current="page"[^>]*>${first}</a>`))
+    expect(count(html, 'aria-current="page"')).toBe(1)
+  })
+})
