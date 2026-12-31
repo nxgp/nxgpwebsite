@@ -11,6 +11,7 @@
  *               in the body. Each app shell preview (/exchange/shells/*) answers
  *               200 with its skip link, main region, nav and Ask Scout, without
  *               the public entry points; an unknown shell page answers 404.
+ *               The brief form preview also answers with its heading and notice.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
@@ -34,6 +35,7 @@ const OFF_PATHS = [
   ['GET', '/exchange/talent/abc/edit'],
   ['GET', '/exchange/sign-in'],
   ['GET', '/exchange/shells/client'],
+  ['GET', '/exchange/shells/client/new-brief'],
   ['GET', '/exchange/shells/developer/opportunities'],
   ['GET', '/exchange/shells/ops?state=error'],
   ['GET', '/exchange/api/health'],
@@ -50,7 +52,8 @@ OFF_PATHS.push(['GET', `/exchange/_next/static/chunks/${chunk}`])
 // The temporary app shell previews (NXGP-20): remove with src/app/shells/ before launch.
 const SHELLS = [
   { path: '/exchange/shells/client', nav: 'Exchange' },
-  { path: '/exchange/shells/client/new-brief?state=loading', nav: 'Exchange' },
+  { path: '/exchange/shells/client/software?state=loading', nav: 'Exchange' },
+  { path: '/exchange/shells/client/new-brief', nav: 'Exchange' },
   { path: '/exchange/shells/developer', nav: 'Developer app' },
   { path: '/exchange/shells/developer/earnings?state=error', nav: 'Developer app' },
   { path: '/exchange/shells/ops', nav: 'Nx Ops' },
@@ -141,6 +144,16 @@ await withServer('true', async (base) => {
       `flag on: GET ${p} is missing X-Robots-Tag`,
     )
   }
+  // The brief form preview (NXGP-42) replaces the placeholder at new-brief.
+  const brief = await fetch(base + '/exchange/shells/client/new-brief', { redirect: 'manual' })
+  const briefHtml = await brief.text()
+  check(/<h1[^>]*>Who do you need\?<\/h1>/.test(briefHtml), 'flag on: new-brief has no "Who do you need?" h1')
+  check(briefHtml.includes('>Preview. Nothing you enter here is saved or sent.'), 'flag on: new-brief has no preview notice')
+  check(!briefHtml.includes('Nothing here yet'), 'flag on: new-brief still shows the placeholder')
+  check(
+    brief.headers.get('x-robots-tag') === 'noindex, nofollow',
+    'flag on: new-brief is missing X-Robots-Tag',
+  )
   for (const p of ['/exchange/shells/developer/not-a-page', '/exchange/shells/ops/new-brief', '/exchange/shells/nope']) {
     const missing = await fetch(base + p, { redirect: 'manual' })
     await missing.text()
@@ -153,5 +166,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(
-  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points and ${SHELLS.length} shell pages`,
+  `check-flag: ok: flag unset 404s ${OFF_PATHS.length} paths; flag on serves /exchange with the entry points and ${SHELLS.length} shell pages, including the brief form`,
 )
